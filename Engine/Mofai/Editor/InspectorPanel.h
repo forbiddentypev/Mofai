@@ -17,7 +17,7 @@ namespace Mofai::Editor
     class InspectorPanel final : public EditorPanel
     {
     public:
-        InspectorPanel() : EditorPanel("Properties") {}
+        InspectorPanel() : EditorPanel("Inspector") {}
         ~InspectorPanel() override;
         void Render(PanelContext& context) override;
         // Must be called before the borrowed Renderer/OpenGL context is destroyed.
@@ -32,7 +32,7 @@ namespace Mofai::Editor
         void DrawMultiSelection(PanelContext& context, const std::vector<Entity>& selected);
         void DrawRenderableInspector(PanelContext& context, Entity entity);
         void LoadMaterialEditor(const AssetRegistry& registry, const AssetId& materialAsset);
-        void DrawMaterialEditor(PanelContext& context, RenderableComponent& renderable);
+        void DrawMaterialEditor(PanelContext& context, Entity entity, RenderableComponent& renderable);
         void DrawMaterialPreview(PanelContext& context, const std::filesystem::path& materialRelativePath);
 
         Entity m_RotationEntity;
@@ -44,6 +44,7 @@ namespace Mofai::Editor
         bool m_MaterialEditorLoaded = false;
         bool m_MaterialEditorDirty = false;
         bool m_MaterialEditorErrorReported = false;
+        bool m_AllowEditSharedDefault = false;
         std::string m_MaterialEditorError;
         AssetIconCache m_PreviewIcons;
         char m_NewMaterialPath[160] = "Material.artmat";

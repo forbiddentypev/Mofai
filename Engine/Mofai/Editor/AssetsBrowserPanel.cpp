@@ -210,7 +210,7 @@ namespace Mofai::Editor
     }
 
     AssetsBrowserPanel::AssetsBrowserPanel()
-        : EditorPanel("Content Browser")
+        : EditorPanel("Asset Browser")
     {
     }
 
@@ -1021,6 +1021,22 @@ namespace Mofai::Editor
                 const std::string relative = record->RelativePath.generic_string();
                 ImGui::SetDragDropPayload("MOFAI_ASSET_SCENE", relative.c_str(), relative.size() + 1);
                 ImGui::Text("Instance %s", tile.Name.c_str());
+                ImGui::EndDragDropSource();
+            }
+            if (record->Type == AssetType::Material &&
+                ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID))
+            {
+                const std::string idText = record->Id.ToString();
+                ImGui::SetDragDropPayload("MOFAI_ASSET_MATERIAL", idText.c_str(), idText.size() + 1);
+                ImGui::Text("Assign Material: %s", tile.Name.c_str());
+                ImGui::EndDragDropSource();
+            }
+            if (record->Type == AssetType::Texture &&
+                ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID))
+            {
+                const std::string idText = record->Id.ToString();
+                ImGui::SetDragDropPayload("MOFAI_ASSET_TEXTURE", idText.c_str(), idText.size() + 1);
+                ImGui::Text("Texture: %s", tile.Name.c_str());
                 ImGui::EndDragDropSource();
             }
             if (clicked)

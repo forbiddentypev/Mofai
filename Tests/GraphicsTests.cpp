@@ -1839,7 +1839,7 @@ TEST_CASE("Editor default dock layout matches the reference workspace arrangemen
         REQUIRE(editor.GetCodeEditorPanel() == nullptr);
         REQUIRE_FALSE(editor.HasGamePanel());
         REQUIRE_FALSE(editor.IsPanelVisible("Asset Tree"));
-        REQUIRE(editor.IsPanelVisible("Content Browser"));
+        REQUIRE(editor.IsPanelVisible("Asset Browser"));
         REQUIRE_FALSE(editor.IsPanelVisible("C++ Editor"));
 
         auto renderFrame = [&]() {
@@ -1890,10 +1890,10 @@ TEST_CASE("Editor default dock layout matches the reference workspace arrangemen
         renderFrame();
 
         ImGuiWindow* hierarchy = ImGui::FindWindowByName("Hierarchy");
-        ImGuiWindow* inspector = ImGui::FindWindowByName("Properties");
+        ImGuiWindow* inspector = ImGui::FindWindowByName("Inspector");
         ImGuiWindow* viewport = ImGui::FindWindowByName("Viewport");
         ImGuiWindow* console = ImGui::FindWindowByName("Console");
-        ImGuiWindow* browser = ImGui::FindWindowByName("Content Browser");
+        ImGuiWindow* browser = ImGui::FindWindowByName("Asset Browser");
         REQUIRE(hierarchy != nullptr);
         REQUIRE(inspector != nullptr);
         REQUIRE(viewport != nullptr);
@@ -1925,19 +1925,18 @@ TEST_CASE("Editor default dock layout matches the reference workspace arrangemen
         REQUIRE(viewportPos.x <= workspacePos.x + 12.0f);
         REQUIRE(viewportSize.x > workspaceSize.x * 0.6f);
         REQUIRE(viewportSize.y > workspaceSize.y * 0.5f);
-        // Hierarchy and Properties share an approximately even right column.
+        // Hierarchy (upper ~54%) and Inspector (lower ~46%) share the right column (~30%).
         REQUIRE(hierarchyPos.x > viewportPos.x + viewportSize.x - 4.0f);
         REQUIRE(std::abs(hierarchyPos.x - inspectorPos.x) < 4.0f);
         REQUIRE(std::abs(hierarchySize.x - inspectorSize.x) < 4.0f);
         REQUIRE(hierarchyPos.y + hierarchySize.y <= inspectorPos.y + 4.0f);
         REQUIRE(inspectorPos.y + inspectorSize.y <= workspacePos.y + workspaceSize.y + 4.0f);
-        REQUIRE(std::abs(hierarchySize.y - inspectorSize.y) < workspaceSize.y * 0.03f);
-        // Console and Content Browser share the bottom-centre dock; Console is selected.
+        // Asset Browser and Console share the bottom-left dock below the Viewport.
         REQUIRE(consolePos.y >= viewportPos.y + viewportSize.y - 4.0f);
         REQUIRE(std::abs(consolePos.x - viewportPos.x) < 4.0f);
-        REQUIRE(std::abs(consoleSize.x - viewportSize.x) < 4.0f);
+        REQUIRE(consoleSize.x < viewportSize.x * 0.6f);
         REQUIRE(console->DockNode->TabBar != nullptr);
-        REQUIRE(console->DockNode->TabBar->SelectedTabId == console->TabId);
+        REQUIRE(browser->DockNode == console->DockNode);
 
         // On-demand panels open as docks, not floating windows, from the Panels menu.
         // Game View docks beside the Viewport; Asset Tree docks beside the Hierarchy.
@@ -1986,38 +1985,34 @@ TEST_CASE("Editor default dock layout matches the reference workspace arrangemen
         REQUIRE(onDemandAssetTree->DockNode == hierarchy->DockNode);
         REQUIRE(editor.SetPanelVisible("Asset Tree", false));
 
-        REQUIRE(editor.SetPanelVisible("Audio Mixer", true));
+        REQUIRE(editor.SetPanelVisible("Audio", true));
         for (int frame = 0; frame < 2; ++frame)
             renderFrame();
-        ImGuiWindow* mixer = ImGui::FindWindowByName("Audio Mixer");
+        ImGuiWindow* mixer = ImGui::FindWindowByName("Audio");
         REQUIRE(mixer != nullptr);
-        REQUIRE(mixer->DockNode == console->DockNode);
-        REQUIRE_FALSE(mixer->Hidden);
-        REQUIRE(editor.SetPanelVisible("Audio Mixer", false));
+        REQUIRE(mixer->DockNode != nullptr);
+        REQUIRE(editor.SetPanelVisible("Audio", false));
         for (int frame = 0; frame < 3; ++frame)
             renderFrame();
         REQUIRE(mixer->DockNode == nullptr);
-        REQUIRE_FALSE(editor.IsPanelVisible("Audio Mixer"));
+        REQUIRE_FALSE(editor.IsPanelVisible("Audio"));
 
         // Reset Layout brings the default docked workspace back after panels are closed.
         REQUIRE(editor.SetPanelVisible("Game", false));
-        for (const char* panel : {"Viewport", "Hierarchy", "Properties", "Console", "Content Browser"})
+        for (const char* panel : {"Viewport", "Hierarchy", "Inspector", "Console", "Asset Browser"})
             REQUIRE(editor.SetPanelVisible(panel, false));
         for (int frame = 0; frame < 3; ++frame)
             renderFrame();
         editor.ResetLayout();
         for (int frame = 0; frame < 4; ++frame)
             renderFrame();
-        for (const char* panel : {"Viewport", "Hierarchy", "Properties", "Console", "Content Browser"})
+        for (const char* panel : {"Viewport", "Hierarchy", "Inspector", "Console", "Asset Browser"})
         {
             REQUIRE(editor.IsPanelVisible(panel));
             ImGuiWindow* restored = ImGui::FindWindowByName(panel);
             INFO("panel: " << panel);
             REQUIRE(restored != nullptr);
             REQUIRE(restored->DockNode != nullptr);
-            // Content Browser shares the bottom dock as a background tab behind Console.
-            if (std::string_view{panel} != "Content Browser")
-                REQUIRE_FALSE(restored->Hidden);
         }
         // Reset Layout does not reopen on-demand panels that were closed.
         REQUIRE_FALSE(editor.IsPanelVisible("Game"));

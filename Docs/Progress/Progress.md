@@ -1,6 +1,42 @@
 # Mofai Development Progress
 
-Updated: 2026-12-26
+Updated: 2026-12-27
+
+## Editor Redesign, Material Uniqueness, Workspaces, Production Export & Release 0.1.3 — 2026-12-27
+
+### Delivered
+
+- **Material Sharing & Uniqueness Fix:**
+  - Added `IsDefaultMaterialAsset`, `CountSceneMaterialReferences`, `GenerateUniqueMaterialPath`, and `MakeMaterialUnique` in `Engine/Mofai/Editor/MaterialAuthoring.h/.cpp` (preserving relative shader/texture links cleanly when cloning `.artmat` assets).
+  - Added undoable `Editor::AssignMaterialToEntity` and `Editor::MakeMaterialUniqueForEntity` APIs.
+  - Protected `DefaultLit.artmat` from accidental global edits in both `InspectorPanel` and `MaterialEditorPanel` (showing a protected badge, shared object reference count, **Make Unique**, **Make Unique & Apply**, and an explicit opt-in toggle to edit the shared default).
+  - Added `MOFAI_ASSET_MATERIAL` and `MOFAI_ASSET_TEXTURE` drag-and-drop sources in `AssetsBrowserPanel` and drop targets in `InspectorPanel` (Material slot & texture combos) and `ViewportPanel` (raycast pick onto target entity).
+- **Modular Editor Infrastructure & `Agent/NewEditor.webp` Visual Layout:**
+  - Added `EditorTheme.h/.cpp` (exact dark slate-obsidian `#111317`/`#181A20`/`#1F222A` + Mofai Orange `#F2821E` palette, metrics, and crisp vector drawlist icons), `EditorCommands.h/.cpp` (centralized command registry), and `EditorTimeline.h/.cpp` (reusable transport, ruler, playhead scrubber, tracks, clips, and draggable keyframes).
+  - Updated `MofaiTheme.cpp` to apply the exact `Agent/NewEditor.webp` theme.
+  - Restructured `Editor.cpp` dockspace layout (`LayoutSchemaVersion = "4"`): top brand/menu/gizmo-toolbar + `Play`/`Save`/`Export`/`Production` cluster, compact scene tab strip (`MainScene`), right column (`Hierarchy` 54% over `Inspector` 46%), upper-left `Viewport`, bottom-left `Asset Browser` / `Console`, and bottom-right authoring workspace tabs (`Material`, `Terrain`, `Animator`, `UI`, `Particle System`, `Audio`, `Cinematics`).
+  - Renamed panel window titles to match the design (`Inspector`, `Asset Browser`, `Particle System`, `Audio`) and updated corresponding test expectations.
+- **Authoring Workspaces & New Runtime Systems:**
+  - **Material Editor** (`MaterialEditorPanel.h/.cpp`): asset list, live preview sphere, PBR controls, protected default / shared-ref warnings, Make Unique, drag-drop, and New Material.
+  - **Terrain Editor** (`TerrainPanel.h/.cpp`): Raise/Lower/Smooth/Flatten brushes, radius/strength/target controls, resolution resize, `.artterrain` save/load, and OBJ export.
+  - **Animator** (`AnimatorPanel.h/.cpp`): clip/skeleton info, speed/loop controls, and timeline scrubber using `EditorTimeline`.
+  - **Visual UI Editor** (`Engine/Mofai/UI/UICanvas.h/.cpp` + `Editor/UIEditorPanel.h/.cpp`): `.mofaiui` serializable runtime widget document (`Panel`, `Text`, `Button`, `Image`, `Slider`, `ProgressBar`) with interactive drag canvas, hierarchy, and property inspector.
+  - **Particle System Editor** (`ParticlePreviewPanel.h/.cpp`): live preview canvas plus `EmissionRate`, `Lifetime`, `Size`, `Velocity`, `Acceleration`, colors, and playback controls.
+  - **Audio Editor** (`AudioMixerPanel.h/.cpp`): master volume, clip dropdown selector, volume/pitch/loop/3D spatial toggles, playback buttons, and live level bar.
+  - **Cinematics / Sequencer** (`Engine/Mofai/Animation/Sequence.h/.cpp` + `Editor/CinematicsPanel.h/.cpp`): `.mofaisec` serializable runtime sequence (Camera, Transform, Audio tracks; clips; keyframes with Linear/Step/Smooth interpolation; `Evaluate(Scene&, float)`) paired with `EditorTimeline` authoring UI.
+- **Production Export Workflow:**
+  - Added `Engine/Mofai/Project/ExportPipeline.h/.cpp` (`ExportGameBundle`) and `ProductionPanel.h/.cpp`, cleanly separating **Project Build** (compilation into `.build/`) from **Game Export** (distributable bundle staging executable, `.mofai`, non-source assets, optional `.mofai` metadata, startup-scene warnings, and `export_manifest.json`).
+- **Release Preparation (`0.1.3`):**
+  - Bumped root workspace version and fallback engine version in `CMakeLists.txt` and `Engine/CMakeLists.txt` to `0.1.3`. Git tag `0.1.3` is intentionally left for the user to create and push.
+- **Tests Added:**
+  - Added uniqueness/protection/undo/save-load round-trip test in `Tests/MaterialPipelineTests.cpp`.
+  - Added `Tests/NewEditorWorkspacesTests.cpp` covering `EditorCommandRegistry`, `CinematicSequence`, `UICanvas`, and `ExportGameBundle`.
+
+### Verification
+
+- Full workspace build succeeded (all libraries, `Sandbox`, and 4 test executables).
+- Updated `Tests/GraphicsTests.cpp` layout assertions to verify the new `Agent/NewEditor.webp` proportions.
+- All 4 offscreen CTest suites passed (see final verification report below).
 
 ## Editor Workflow, ECS Scripting, Physics Menu, `.txt` Assets, Clipboard & Scene Instancing — 2026-12-26
 

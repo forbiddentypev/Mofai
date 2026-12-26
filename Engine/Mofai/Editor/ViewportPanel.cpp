@@ -1,6 +1,7 @@
 #include "ViewportPanel.h"
 #include "Editor.h"
 #include "EditorDock.h"
+#include "ViewportPicking.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -296,6 +297,32 @@ namespace Mofai::Editor
                     if (!context.Owner->InstantiateScene(relative, {}, nullptr, &error) &&
                         context.ConsoleMessages && !error.empty())
                         context.ConsoleMessages->push_back("Instance scene failed: " + error);
+                }
+            }
+            if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("MOFAI_ASSET_MATERIAL"))
+            {
+                if (payload->Data && payload->DataSize > 1 && context.ActiveScene &&
+                    context.ActiveRenderer && context.Viewport)
+                {
+                    if (const auto materialId = AssetId::Parse(static_cast<const char*>(payload->Data)))
+                    {
+                        const ImVec2 mousePos = ImGui::GetMousePos();
+                        const float localX = mousePos.x - imagePosition.x;
+                        const float localY = mousePos.y - imagePosition.y;
+                        const CameraRay ray = context.Viewport->GetCamera().ScreenPointToRay(localX, localY);
+                        const auto candidates = BuildViewportPickCandidates(
+                            *context.ActiveScene, *context.ActiveRenderer);
+                        const ViewportPickHit hit = PickViewport(ray, candidates);
+                        if (hit.EntityId)
+                        {
+                            std::string error;
+                            if (!context.Owner->AssignMaterialToEntity(hit.EntityId, *materialId, &error) &&
+                                context.ConsoleMessages && !error.empty())
+                                context.ConsoleMessages->push_back("Assign material failed: " + error);
+                            else
+                                (void)context.Owner->SetSelection(hit.EntityId);
+                        }
+                    }
                 }
             }
             ImGui::EndDragDropTarget();

@@ -263,6 +263,79 @@ TEST_CASE("Editor material authoring creates, edits, and validates materials")
     editor.NotifyMaterialChanged();
 }
 
+TEST_CASE("Material uniqueness, default detection, reference counting, and scene round-trip")
+{
+    const TempMaterialRoot root{"unique_materials"};
+    Mofai::Scene scene;
+    Mofai::Editor::Editor editor;
+    editor.SetActiveScene(&scene);
+    std::string error;
+    REQUIRE(editor.CreateProject(root.Path, "Unique Materials", &error));
+
+    Mofai::AssetRegistry* registry = editor.GetAssetRegistry();
+    REQUIRE(registry != nullptr);
+
+    // Two primitives start on the shared DefaultLit.artmat material.
+    REQUIRE(editor.CreatePrimitive(Mofai::Editor::PrimitiveType::Cube, &error));
+    const Mofai::Entity cubeA = editor.GetSelection();
+    REQUIRE(editor.CreatePrimitive(Mofai::Editor::PrimitiveType::Sphere, &error));
+    const Mofai::Entity cubeB = editor.GetSelection();
+
+    const Mofai::AssetId defaultMat =
+        scene.GetRegistry().Get<Mofai::RenderableComponent>(cubeA).Material;
+    REQUIRE(defaultMat.IsValid());
+    REQUIRE(defaultMat == scene.GetRegistry().Get<Mofai::RenderableComponent>(cubeB).Material);
+    REQUIRE(Mofai::Editor::IsDefaultMaterialAsset(*registry, defaultMat));
+    REQUIRE(Mofai::Editor::CountSceneMaterialReferences(scene, defaultMat) == 2);
+
+    Mofai::MaterialFileData originalDefault;
+    REQUIRE(Mofai::Editor::ReadMaterialAsset(*registry, defaultMat, originalDefault, &error));
+
+    // Make cubeA's material unique with override edits; cubeB & DefaultLit.artmat must remain untouched.
+    Mofai::MaterialFileData overrideData = originalDefault;
+    overrideData.Tint = {0.95f, 0.15f, 0.10f, 1.0f};
+    overrideData.Metallic = 0.85f;
+    Mofai::AssetId uniqueMat;
+    REQUIRE(editor.MakeMaterialUniqueForEntity(cubeA, &uniqueMat, &overrideData, &error));
+    INFO(error);
+    REQUIRE(uniqueMat.IsValid());
+    REQUIRE(uniqueMat != defaultMat);
+    REQUIRE_FALSE(Mofai::Editor::IsDefaultMaterialAsset(*registry, uniqueMat));
+    REQUIRE(Mofai::Editor::CountSceneMaterialReferences(scene, defaultMat) == 1);
+    REQUIRE(Mofai::Editor::CountSceneMaterialReferences(scene, uniqueMat) == 1);
+
+    Mofai::MaterialFileData checkDefault;
+    Mofai::MaterialFileData checkUnique;
+    REQUIRE(Mofai::Editor::ReadMaterialAsset(*registry, defaultMat, checkDefault, &error));
+    REQUIRE(Mofai::Editor::ReadMaterialAsset(*registry, uniqueMat, checkUnique, &error));
+    REQUIRE(checkDefault.Tint.x == Catch::Approx(originalDefault.Tint.x));
+    REQUIRE(checkDefault.Metallic == Catch::Approx(originalDefault.Metallic));
+    REQUIRE(checkUnique.Tint.x == Catch::Approx(0.95f));
+    REQUIRE(checkUnique.Metallic == Catch::Approx(0.85f));
+
+    // Intentional sharing works via AssignMaterialToEntity and persists across Undo/Redo & Save/Open.
+    REQUIRE(editor.AssignMaterialToEntity(cubeB, uniqueMat, &error));
+    REQUIRE(Mofai::Editor::CountSceneMaterialReferences(scene, uniqueMat) == 2);
+    REQUIRE(editor.Undo(&error));
+    REQUIRE(Mofai::Editor::CountSceneMaterialReferences(scene, uniqueMat) == 1);
+    REQUIRE(editor.Redo(&error));
+    REQUIRE(Mofai::Editor::CountSceneMaterialReferences(scene, uniqueMat) == 2);
+
+    // Save scene and reopen to verify material references survive serialization.
+    Mofai::Entity liveCubeB;
+    scene.GetRegistry().Each<Mofai::RenderableComponent>([&](Mofai::Entity e, const Mofai::RenderableComponent& r) {
+        if (r.Material == uniqueMat)
+            liveCubeB = e;
+    });
+    REQUIRE(static_cast<bool>(liveCubeB));
+    REQUIRE(editor.AssignMaterialToEntity(liveCubeB, defaultMat, &error));
+    const std::filesystem::path scenePath = root.Path / "assets/scenes/UniqueTest.scene";
+    REQUIRE(editor.SaveSceneAs(scenePath, true, &error));
+    REQUIRE(editor.OpenScene(scenePath, &error));
+    REQUIRE(Mofai::Editor::CountSceneMaterialReferences(scene, uniqueMat) == 1);
+    REQUIRE(Mofai::Editor::CountSceneMaterialReferences(scene, defaultMat) == 1);
+}
+
 TEST_CASE("Embedded model textures are captured and extracted into imported assets")
 {
     const TempMaterialRoot root{"embedded"};

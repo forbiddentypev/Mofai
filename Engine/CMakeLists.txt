@@ -9,8 +9,8 @@ if(DEFINED MofaiWorkspace_VERSION AND NOT "${MofaiWorkspace_VERSION}" STREQUAL "
 else()
     set(MOFAI_ENGINE_VERSION_MAJOR 0)
     set(MOFAI_ENGINE_VERSION_MINOR 1)
-    set(MOFAI_ENGINE_VERSION_PATCH 2)
-    set(MOFAI_ENGINE_VERSION_STRING "0.1.2")
+    set(MOFAI_ENGINE_VERSION_PATCH 3)
+    set(MOFAI_ENGINE_VERSION_STRING "0.1.3")
 endif()
 
 set(MF_ENGINE_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/Mofai)
@@ -198,6 +198,7 @@ target_link_libraries(MofaiAssets PUBLIC MofaiInput)
 
 # Project settings and lifecycle.
 add_library(MofaiProject STATIC
+    Mofai/Project/ExportPipeline.cpp
     Mofai/Project/Project.cpp
     Mofai/Project/ProjectFile.cpp
     Mofai/Project/ProjectLayout.cpp
@@ -232,6 +233,7 @@ add_library(MofaiAnimation STATIC
     Mofai/Animation/Skeleton.cpp
     Mofai/Animation/AnimationSampler.cpp
     Mofai/Animation/AnimationSystem.cpp
+    Mofai/Animation/Sequence.cpp
     Mofai/Animation/Skinning.cpp
 )
 mofai_configure_target(MofaiAnimation)
@@ -339,9 +341,12 @@ target_compile_features(MofaiImGui PUBLIC cxx_std_20)
 target_include_directories(MofaiImGui PUBLIC ${MF_IMGUI_DIR})
 target_link_libraries(MofaiImGui PUBLIC SDL3::SDL3)
 
-add_library(MofaiUI STATIC Mofai/UI/ImGuiLayer.cpp)
+add_library(MofaiUI STATIC
+    Mofai/UI/ImGuiLayer.cpp
+    Mofai/UI/UICanvas.cpp
+)
 mofai_configure_target(MofaiUI)
-target_link_libraries(MofaiUI PUBLIC MofaiWindow MofaiImGui)
+target_link_libraries(MofaiUI PUBLIC MofaiMath MofaiWindow MofaiImGui)
 
 add_library(MofaiRuntime STATIC
     Mofai/Runtime/RuntimeApplication.cpp
@@ -394,12 +399,17 @@ add_library(MofaiEditor STATIC
     Mofai/Editor/ViewportPicking.cpp
     Mofai/Editor/TransformMath.cpp
     Mofai/Editor/MofaiTheme.cpp
+    Mofai/Editor/EditorTheme.cpp
+    Mofai/Editor/EditorCommands.cpp
+    Mofai/Editor/EditorTimeline.cpp
     Mofai/Editor/AssetBrowserModel.cpp
     Mofai/Editor/AssetIconCache.cpp
     Mofai/Editor/Editor.cpp
     Mofai/Editor/EditorCamera.cpp
     ${MF_EDITOR_ICON_SOURCE}
     Mofai/Editor/ActionMapPanel.cpp
+    Mofai/Editor/AnimatorPanel.cpp
+    Mofai/Editor/CinematicsPanel.cpp
     Mofai/Editor/GamePanel.cpp
     Mofai/Editor/GameProcess.cpp
     Mofai/Editor/AssetTreePanel.cpp
@@ -409,10 +419,12 @@ add_library(MofaiEditor STATIC
     Mofai/Editor/ViewportRenderer.cpp
     Mofai/Editor/SceneHierarchyPanel.cpp
     Mofai/Editor/InspectorPanel.cpp
+    Mofai/Editor/MaterialAuthoring.cpp
+    Mofai/Editor/MaterialEditorPanel.cpp
+    Mofai/Editor/ShaderAuthoring.cpp
     Mofai/Editor/ObjectCreationWindow.cpp
     Mofai/Editor/PrimitiveAssets.cpp
-    Mofai/Editor/MaterialAuthoring.cpp
-    Mofai/Editor/ShaderAuthoring.cpp
+    Mofai/Editor/ProductionPanel.cpp
     Mofai/Editor/ProjectFolderBrowser.cpp
     Mofai/Editor/SceneSaveDialog.cpp
     Mofai/Editor/AssetsBrowserPanel.cpp
@@ -424,6 +436,7 @@ add_library(MofaiEditor STATIC
     Mofai/Editor/ParticlePreviewPanel.cpp
     Mofai/Editor/NavigationPanel.cpp
     Mofai/Editor/TerrainPanel.cpp
+    Mofai/Editor/UIEditorPanel.cpp
 )
 mofai_configure_target(MofaiEditor)
 # PCH is worthwhile for the larger editor translation-unit set. The small

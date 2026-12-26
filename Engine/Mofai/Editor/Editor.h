@@ -1,19 +1,24 @@
 #pragma once
 
 #include "ActionMapPanel.h"
+#include "AnimatorPanel.h"
 #include "AssetsBrowserPanel.h"
 #include "AudioMixerPanel.h"
 #include "AssetTreePanel.h"
+#include "CinematicsPanel.h"
 #include "MofaiTheme.h"
 #include "ConsolePanel.h"
 #include "CodeEditorPanel.h"
 #include "GamePanel.h"
 #include "GameProcess.h"
 #include "InspectorPanel.h"
+#include "MaterialEditorPanel.h"
 #include "ObjectCreationWindow.h"
 #include "ParticlePreviewPanel.h"
 #include "NavigationPanel.h"
+#include "ProductionPanel.h"
 #include "TerrainPanel.h"
+#include "UIEditorPanel.h"
 #include "PrimitiveAssets.h"
 #include "ProjectHub.h"
 #include "UndoHistory.h"
@@ -278,6 +283,17 @@ namespace Mofai::Editor
         [[nodiscard]] bool CreateCamera3D(std::string* error = nullptr);
         // Drops the editor preview runtime so material/asset edits are reflected in the viewport.
         void NotifyMaterialChanged() noexcept;
+        // Assigns a registered material asset to an entity in Edit Mode (undoable).
+        [[nodiscard]] bool AssignMaterialToEntity(
+            Entity entity,
+            const AssetId& materialAsset,
+            std::string* error = nullptr);
+        // Clones an entity's current material into a new unique .artmat asset and assigns it (undoable).
+        [[nodiscard]] bool MakeMaterialUniqueForEntity(
+            Entity entity,
+            AssetId* outNewMaterial = nullptr,
+            const MaterialFileData* overrideData = nullptr,
+            std::string* error = nullptr);
         void ShowObjectCreationWindow() noexcept { m_ObjectCreationWindow.Open(); }
         void HideObjectCreationWindow() noexcept { m_ObjectCreationWindow.Close(); }
         [[nodiscard]] bool IsObjectCreationWindowOpen() const noexcept
@@ -483,10 +499,15 @@ namespace Mofai::Editor
         ParticlePreviewPanel m_ParticlePreviewPanel;
         NavigationPanel m_NavigationPanel;
         TerrainPanel m_TerrainPanel;
+        MaterialEditorPanel m_MaterialEditorPanel;
+        AnimatorPanel m_AnimatorPanel;
+        UIEditorPanel m_UIEditorPanel;
+        CinematicsPanel m_CinematicsPanel;
+        ProductionPanel m_ProductionPanel;
         std::unique_ptr<CodeEditorPanel> m_CodeEditorPanel;
         unsigned int m_CodeEditorDockId = 0;
         unsigned int m_GameDockId = 0;
-        std::array<EditorPanel*, 12> m_Panels;
+        std::array<EditorPanel*, 17> m_Panels;
         PanelSize m_ViewportContentSize;
         PanelSize m_GameContentSize;
         float m_FramebufferScaleX = 1.0f;

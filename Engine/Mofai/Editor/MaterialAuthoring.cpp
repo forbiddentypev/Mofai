@@ -3,6 +3,7 @@
 #include "PrimitiveAssets.h"
 
 #include <Resources/ResourceManager.h>
+#include <Runtime/RuntimeComponents.h>
 
 #include <stb_image.h>
 #include <stb_image_write.h>
@@ -849,5 +850,118 @@ namespace Mofai::Editor
         (void)modelStem;
         (void)DefaultMaterialFileName;
         return true;
+    }
+
+    bool IsDefaultMaterialAsset(
+        const AssetRegistry& registry,
+        const AssetId& materialAsset) noexcept
+    {
+        if (!registry.IsInitialized() || !materialAsset.IsValid())
+            return false;
+        const AssetRecord* record = registry.Find(materialAsset);
+        if (!record || record->Type != AssetType::Material)
+            return false;
+        return Lowercase(record->RelativePath.filename().string()) == Lowercase(DefaultMaterialFileName);
+    }
+
+    std::size_t CountSceneMaterialReferences(
+        const Scene& scene,
+        const AssetId& materialAsset) noexcept
+    {
+        if (!materialAsset.IsValid())
+            return 0;
+        std::size_t count = 0;
+        const auto& registry = scene.GetRegistry();
+        registry.Each<RenderableComponent>([&](Entity, const RenderableComponent& renderable) {
+            if (renderable.Material == materialAsset)
+                ++count;
+        });
+        return count;
+    }
+
+    std::filesystem::path GenerateUniqueMaterialPath(
+        const AssetRegistry& registry,
+        const ProjectResourceLocations& locations,
+        std::string_view baseName)
+    {
+        const std::string stem = SanitizeMaterialAssetName(baseName.empty() ? "Material" : baseName);
+        const std::filesystem::path folder = locations.Materials.empty()
+            ? std::filesystem::path{"assets/materials"}
+            : locations.Materials;
+        const std::filesystem::path root = registry.GetRoot();
+        std::error_code ec;
+        for (int suffix = 1; suffix < 10000; ++suffix)
+        {
+            const std::string fileName = (suffix == 1)
+                ? (stem + ".artmat")
+                : (stem + "_" + std::to_string(suffix) + ".artmat");
+            const std::filesystem::path candidate = (folder / fileName).lexically_normal();
+            const bool existsOnDisk = registry.IsInitialized() &&
+                std::filesystem::exists(root / candidate, ec);
+            if (!existsOnDisk && !registry.FindByPath(candidate))
+                return candidate;
+        }
+        return (folder / (stem + "_Unique.artmat")).lexically_normal();
+    }
+
+    bool MakeMaterialUnique(
+        AssetRegistry& registry,
+        const ProjectResourceLocations& locations,
+        const AssetId& sourceMaterial,
+        std::string_view preferredName,
+        AssetId& outUniqueMaterial,
+        const MaterialFileData* overrideData,
+        std::string* error)
+    {
+        outUniqueMaterial = {};
+        if (error)
+            error->clear();
+        if (!registry.IsInitialized())
+        {
+            if (error)
+                *error = "Asset registry is not initialized with a project root.";
+            return false;
+        }
+        const AssetRecord* sourceRecord = registry.Find(sourceMaterial);
+        if (!sourceRecord || sourceRecord->Type != AssetType::Material)
+        {
+            if (error)
+                *error = "The source asset is not a registered material.";
+            return false;
+        }
+
+        MaterialFileData copyData;
+        if (overrideData)
+        {
+            copyData = *overrideData;
+        }
+        else if (!ReadMaterialAsset(registry, sourceMaterial, copyData, error))
+        {
+            return false;
+        }
+
+        const std::filesystem::path root = registry.GetRoot();
+        const std::string fallbackStem = sourceRecord->RelativePath.stem().string() + "_Unique";
+        const std::string baseName = preferredName.empty() ? fallbackStem : std::string{preferredName};
+        const std::filesystem::path destinationRelative =
+            GenerateUniqueMaterialPath(registry, locations, baseName);
+
+        // Preserve shader/texture links when the unique material lives in a different folder.
+        const auto rebindReference = [&](std::filesystem::path& ref) {
+            if (ref.empty() || ref.is_absolute())
+                return;
+            const std::filesystem::path resolved =
+                ResolveMaterialFilePath(sourceRecord->RelativePath, ref);
+            std::filesystem::path insideProject;
+            if (IsWithinRoot(root, root / resolved, insideProject))
+                ref = RelativeReference(root, destinationRelative, insideProject);
+        };
+        rebindReference(copyData.VertexShader);
+        rebindReference(copyData.FragmentShader);
+        rebindReference(copyData.Texture);
+        rebindReference(copyData.NormalMap);
+
+        return CreateMaterialAsset(
+            registry, locations, destinationRelative.generic_string(), copyData, outUniqueMaterial, error);
     }
 }

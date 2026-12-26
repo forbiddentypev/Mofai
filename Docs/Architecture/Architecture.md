@@ -1530,3 +1530,37 @@ load or execute a native game's executable or C++ hooks inside the Editor;
 the separate **Build → Play Built Project** action launches that standalone
 executable as an external process, passing the active `.mofai` file so the
 runtime loads the Primary Scene and renders through its Primary Camera.
+
+## Editor 0.1.3 Architecture, Workspaces & Production Export
+
+- **Theme & Layout (`EditorTheme`, `MofaiTheme`):** Palette tokens, metrics, and
+  crisp drawlist vector icons reproduce the `Agent/NewEditor.webp` dark
+  slate-obsidian theme with Mofai Orange (`#F2821E`) accents. The default dock
+  schema (`LayoutSchemaVersion = "4"`) arranges the top menu/toolbar + scene
+  tab bar, upper-left `Viewport`, right-hand `Hierarchy` (54%) over
+  `Inspector` (46%), bottom-left `Asset Browser` / `Console`, and bottom-right
+  authoring workspace dock (`Material`, `Terrain`, `Animator`, `UI`,
+  `Particle System`, `Audio`, `Cinematics`).
+- **Reusable Infrastructure:** `EditorCommandRegistry` centralizes editor
+  actions/shortcuts/predicates; `EditorTimeline` provides shared transport,
+  ruler, orange playhead scrubber, tracks, clips, and draggable keyframes for
+  `AnimatorPanel` and `CinematicsPanel`.
+- **Material Uniqueness & Drag-and-Drop:** `MaterialAuthoring` adds
+  `IsDefaultMaterialAsset`, `CountSceneMaterialReferences`,
+  `GenerateUniqueMaterialPath`, and `MakeMaterialUnique`. `DefaultLit.artmat`
+  is protected against accidental global edits through explicit **Make Unique**
+  and **Make Unique & Apply** workflows. `Editor::AssignMaterialToEntity` and
+  `Editor::MakeMaterialUniqueForEntity` are undoable and handle
+  `MOFAI_ASSET_MATERIAL` drag-and-drop into `Inspector` and `Viewport`.
+- **Runtime Sequence & UI Canvas:** `Animation/Sequence` (`CinematicSequence`)
+  stores versioned `.mofaisec` Camera/Transform/Audio tracks, clips, and
+  keyframes with Linear/Step/Smooth interpolation and evaluates directly onto
+  `Scene` entities. `UI/UICanvas` stores versioned `.mofaiui` widget trees
+  (`Panel`, `Text`, `Button`, `Image`, `Slider`, `ProgressBar`) edited by
+  `UIEditorPanel`.
+- **Production Export (`Project/ExportPipeline`):** `ExportGameBundle` stages
+  distributable game bundles separately from project compilation (`.build/`),
+  copying the built executable, `.mofai` project file, and non-source runtime
+  assets while generating `export_manifest.json` and reporting missing startup
+  scenes or build artifacts. `ProductionPanel` exposes both build and export
+  stages clearly.

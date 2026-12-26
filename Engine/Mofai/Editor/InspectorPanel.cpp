@@ -178,7 +178,7 @@ namespace Mofai::Editor
         ImGui::TextDisabled("Material preview (base color, texture, gloss)");
     }
 
-    void InspectorPanel::DrawMaterialEditor(PanelContext& context, RenderableComponent& renderable)
+    void InspectorPanel::DrawMaterialEditor(PanelContext& context, Entity entity, RenderableComponent& renderable)
     {
         if (!context.Assets || !context.Assets->IsInitialized() ||
             !renderable.Material.IsValid())
@@ -190,19 +190,68 @@ namespace Mofai::Editor
         const std::filesystem::path sourcePath = registry.GetRoot() / record->RelativePath;
         if (!m_MaterialEditorLoaded || m_MaterialEditorAsset != record->Id ||
             m_MaterialEditorSourcePath != sourcePath)
+        {
             LoadMaterialEditor(registry, record->Id);
+            m_AllowEditSharedDefault = false;
+        }
         if (!ImGui::CollapsingHeader("Material", ImGuiTreeNodeFlags_DefaultOpen))
             return;
 
         const AssetId materialId = record->Id;
         const std::filesystem::path materialRelativePath = record->RelativePath;
+        const bool isDefaultMaterial = IsDefaultMaterialAsset(registry, materialId);
+        const std::size_t refCount = context.ActiveScene
+            ? CountSceneMaterialReferences(*context.ActiveScene, materialId)
+            : 0;
         ImGui::TextDisabled("%s", materialRelativePath.generic_string().c_str());
+        if (isDefaultMaterial)
+        {
+            ImGui::TextColored(ImVec4(0.95f, 0.56f, 0.16f, 1.0f),
+                "Default engine material (protected from accidental global edits)");
+        }
+        else if (refCount > 1)
+        {
+            ImGui::TextColored(ImVec4(0.90f, 0.71f, 0.31f, 1.0f),
+                "Shared by %zu objects", refCount);
+        }
         if (!m_MaterialEditorLoaded)
         {
             ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "Could not load material: %s",
                 m_MaterialEditorError.c_str());
             if (ImGui::Button("Retry"))
                 LoadMaterialEditor(registry, materialId);
+            return;
+        }
+
+        if (ImGui::Button("Make Unique"))
+        {
+            std::string error;
+            AssetId uniqueId;
+            const MaterialFileData* pending = m_MaterialEditorDirty ? &m_MaterialEditorData : nullptr;
+            if (context.Owner && context.Owner->MakeMaterialUniqueForEntity(entity, &uniqueId, pending, &error))
+            {
+                LoadMaterialEditor(registry, uniqueId);
+                m_AllowEditSharedDefault = false;
+            }
+            else if (!context.Owner)
+            {
+                const ProjectResourceLocations locations =
+                    ResolveProjectLocations(ProjectSettings{}, registry.GetRoot());
+                const std::string preferred = context.ActiveScene
+                    ? (GetEntityDisplayName(*context.ActiveScene, entity) + "_Material")
+                    : "UniqueMaterial";
+                if (MakeMaterialUnique(registry, locations, materialId, preferred, uniqueId, pending, &error))
+                {
+                    renderable.Material = uniqueId;
+                    LoadMaterialEditor(registry, uniqueId);
+                    m_AllowEditSharedDefault = false;
+                }
+            }
+            if (!error.empty())
+            {
+                m_MaterialEditorError = error;
+                m_MaterialEditorErrorReported = true;
+            }
             return;
         }
 
@@ -245,6 +294,26 @@ namespace Mofai::Editor
                 }
                 ImGui::EndCombo();
             }
+            if (ImGui::BeginDragDropTarget())
+            {
+                if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("MOFAI_ASSET_TEXTURE"))
+                {
+                    if (payload->Data && payload->DataSize > 1)
+                    {
+                        if (const auto texId = AssetId::Parse(static_cast<const char*>(payload->Data)))
+                        {
+                            if (const AssetRecord* texRecord = registry.Find(*texId);
+                                texRecord && texRecord->Type == AssetType::Texture)
+                            {
+                                reference = TextureReferenceFor(
+                                    registry.GetRoot(), materialRelativePath, texRecord->RelativePath);
+                                comboChanged = true;
+                            }
+                        }
+                    }
+                }
+                ImGui::EndDragDropTarget();
+            }
             return comboChanged;
         };
         changed = drawTextureCombo("Base color texture", m_MaterialEditorData.Texture) || changed;
@@ -252,10 +321,33 @@ namespace Mofai::Editor
         if (changed)
             m_MaterialEditorDirty = true;
 
+        if (isDefaultMaterial)
+            ImGui::Checkbox("Allow editing shared default material", &m_AllowEditSharedDefault);
+
         if (m_MaterialEditorDirty)
         {
             ImGui::TextColored(ImVec4(1.0f, 0.71f, 0.31f, 1.0f), "Unsaved material changes");
-            if (ImGui::Button("Apply Material"))
+            if (isDefaultMaterial && !m_AllowEditSharedDefault)
+            {
+                if (ImGui::Button("Make Unique & Apply"))
+                {
+                    std::string error;
+                    AssetId uniqueId;
+                    if (context.Owner &&
+                        context.Owner->MakeMaterialUniqueForEntity(
+                            entity, &uniqueId, &m_MaterialEditorData, &error))
+                    {
+                        LoadMaterialEditor(registry, uniqueId);
+                        m_AllowEditSharedDefault = false;
+                    }
+                    else if (!error.empty())
+                    {
+                        m_MaterialEditorError = error;
+                        m_MaterialEditorErrorReported = true;
+                    }
+                }
+            }
+            else if (ImGui::Button(refCount > 1 ? "Apply to All References" : "Apply Material"))
             {
                 std::string error;
                 if (SaveMaterialAsset(registry, materialId, m_MaterialEditorData, &error))
@@ -365,16 +457,44 @@ namespace Mofai::Editor
                     const bool selected = renderable.Material == record.Id;
                     if (ImGui::Selectable(label.c_str(), selected) && !selected)
                     {
-                        renderable.Material = record.Id;
-                        LoadMaterialEditor(*context.Assets, record.Id);
+                        std::string error;
                         if (context.Owner)
                         {
-                            context.Owner->NotifyMaterialChanged();
-                            context.Owner->NotifySceneChanged("Assign Material");
+                            if (!context.Owner->AssignMaterialToEntity(entity, record.Id, &error) &&
+                                context.ConsoleMessages && !error.empty())
+                                context.ConsoleMessages->push_back(error);
                         }
+                        else
+                        {
+                            renderable.Material = record.Id;
+                        }
+                        LoadMaterialEditor(*context.Assets, record.Id);
                     }
                 }
                 ImGui::EndCombo();
+            }
+            if (ImGui::BeginDragDropTarget())
+            {
+                if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("MOFAI_ASSET_MATERIAL"))
+                {
+                    if (payload->Data && payload->DataSize > 1)
+                    {
+                        if (const auto droppedId = AssetId::Parse(static_cast<const char*>(payload->Data)))
+                        {
+                            std::string error;
+                            if (context.Owner &&
+                                context.Owner->AssignMaterialToEntity(entity, *droppedId, &error))
+                            {
+                                LoadMaterialEditor(*context.Assets, *droppedId);
+                            }
+                            else if (!error.empty() && context.ConsoleMessages)
+                            {
+                                context.ConsoleMessages->push_back(error);
+                            }
+                        }
+                    }
+                }
+                ImGui::EndDragDropTarget();
             }
             if (ImGui::Button("New Material..."))
             {
@@ -450,7 +570,7 @@ namespace Mofai::Editor
         bool skinned = renderable.Skinned;
         ImGui::Checkbox("Skinned", &skinned);
         ImGui::EndDisabled();
-        DrawMaterialEditor(context, renderable);
+        DrawMaterialEditor(context, entity, renderable);
     }
 
     namespace

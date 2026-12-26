@@ -4,7 +4,9 @@
 #include <Project/ProjectLayout.h>
 #include <Resources/MaterialFile.h>
 #include <Resources/ResourceTypes.h>
+#include <Scene/Scene.h>
 
+#include <cstddef>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -12,6 +14,33 @@
 
 namespace Mofai::Editor
 {
+    // Returns true when the asset points to the engine's shared default material (DefaultLit.artmat).
+    [[nodiscard]] bool IsDefaultMaterialAsset(
+        const AssetRegistry& registry,
+        const AssetId& materialAsset) noexcept;
+
+    // Counts live RenderableComponent entities in the scene referencing materialAsset.
+    [[nodiscard]] std::size_t CountSceneMaterialReferences(
+        const Scene& scene,
+        const AssetId& materialAsset) noexcept;
+
+    // Generates a non-colliding project-relative .artmat path inside locations.Materials.
+    [[nodiscard]] std::filesystem::path GenerateUniqueMaterialPath(
+        const AssetRegistry& registry,
+        const ProjectResourceLocations& locations,
+        std::string_view baseName);
+
+    // Clones sourceMaterial (or saves overrideData when provided) into a new independent .artmat
+    // asset, rewriting relative shader/texture references cleanly for the destination folder.
+    [[nodiscard]] bool MakeMaterialUnique(
+        AssetRegistry& registry,
+        const ProjectResourceLocations& locations,
+        const AssetId& sourceMaterial,
+        std::string_view preferredName,
+        AssetId& outUniqueMaterial,
+        const MaterialFileData* overrideData = nullptr,
+        std::string* error = nullptr);
+
     // Creates a safe file stem from an arbitrary material or model name.
     [[nodiscard]] std::string SanitizeMaterialAssetName(std::string_view value);
 

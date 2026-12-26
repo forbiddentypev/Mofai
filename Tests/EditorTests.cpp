@@ -566,9 +566,9 @@ TEST_CASE("Editor defaults hide Asset Tree while keeping Content Browser in the 
     Mofai::Editor::Editor editor;
     REQUIRE(editor.IsPanelVisible("Viewport"));
     REQUIRE(editor.IsPanelVisible("Hierarchy"));
-    REQUIRE(editor.IsPanelVisible("Properties"));
+    REQUIRE(editor.IsPanelVisible("Inspector"));
     REQUIRE(editor.IsPanelVisible("Console"));
-    REQUIRE(editor.IsPanelVisible("Content Browser"));
+    REQUIRE(editor.IsPanelVisible("Asset Browser"));
     REQUIRE_FALSE(editor.IsPanelVisible("Asset Tree"));
     REQUIRE_FALSE(editor.IsPanelVisible("Project Settings"));
     REQUIRE_FALSE(editor.IsPanelVisible("C++ Editor"));
@@ -583,10 +583,10 @@ TEST_CASE("Editor defaults hide Asset Tree while keeping Content Browser in the 
     REQUIRE_FALSE(editor.IsPanelVisible("Asset Tree"));
 
     // Content Browser remains an ordinary toggleable default panel.
-    REQUIRE(editor.SetPanelVisible("Content Browser", false));
-    REQUIRE_FALSE(editor.IsPanelVisible("Content Browser"));
-    REQUIRE(editor.SetPanelVisible("Content Browser", true));
-    REQUIRE(editor.IsPanelVisible("Content Browser"));
+    REQUIRE(editor.SetPanelVisible("Asset Browser", false));
+    REQUIRE_FALSE(editor.IsPanelVisible("Asset Browser"));
+    REQUIRE(editor.SetPanelVisible("Asset Browser", true));
+    REQUIRE(editor.IsPanelVisible("Asset Browser"));
 
     // Game View can be created on demand from the Panels menu, like the C++ Editor.
     REQUIRE_FALSE(editor.HasGamePanel());
@@ -1495,7 +1495,7 @@ TEST_CASE("Selection helpers prefer entity names and fall back to stable handles
 TEST_CASE("Reset Layout restores default workspace panels without changing opt-in panels")
 {
     Mofai::Editor::Editor editor;
-    for (const char* panel : {"Viewport", "Hierarchy", "Properties", "Console", "Content Browser"})
+    for (const char* panel : {"Viewport", "Hierarchy", "Inspector", "Console", "Asset Browser"})
     {
         REQUIRE(editor.IsPanelVisible(panel));
         REQUIRE(editor.SetPanelVisible(panel, false));
@@ -1507,7 +1507,7 @@ TEST_CASE("Reset Layout restores default workspace panels without changing opt-i
     REQUIRE(editor.SetPanelVisible("Game", false));
 
     editor.ResetLayout();
-    for (const char* panel : {"Viewport", "Hierarchy", "Properties", "Console", "Content Browser"})
+    for (const char* panel : {"Viewport", "Hierarchy", "Inspector", "Console", "Asset Browser"})
         REQUIRE(editor.IsPanelVisible(panel));
     REQUIRE(editor.IsPanelVisible("Asset Tree"));
     REQUIRE_FALSE(editor.IsPanelVisible("Project Settings"));
@@ -1558,7 +1558,7 @@ TEST_CASE("Hierarchy and Properties panels render live, cleared, and invalid sel
     // New ImGui windows autosize on their first frame and become visible on the next one.
     renderFrame();
     renderFrame();
-    ImGuiWindow* inspectorWindow = ImGui::FindWindowByName("Properties");
+    ImGuiWindow* inspectorWindow = ImGui::FindWindowByName("Inspector");
     ImGuiWindow* hierarchyWindow = ImGui::FindWindowByName("Hierarchy");
     REQUIRE(inspectorWindow != nullptr);
     REQUIRE(hierarchyWindow != nullptr);
@@ -1570,7 +1570,7 @@ TEST_CASE("Hierarchy and Properties panels render live, cleared, and invalid sel
     // Selecting an entity with Transform, Renderable, and Camera components renders them.
     selection = child;
     renderFrame();
-    REQUIRE(ImGui::FindWindowByName("Properties")->ContentSize.y > 0.0f);
+    REQUIRE(ImGui::FindWindowByName("Inspector")->ContentSize.y > 0.0f);
 
     // Cleared selection, destroyed selection, and stale handles render placeholders.
     selection = {};
@@ -2114,7 +2114,7 @@ TEST_CASE("Object Creation window switches categories and handles inline errors 
     REQUIRE(scene.GetRegistry().Has<Mofai::RenderableComponent>(selection));
     renderFrame();
     REQUIRE_FALSE(window.IsOpen());
-    REQUIRE(ImGui::FindWindowByName("Properties")->ContentSize.y > 0.0f);
+    REQUIRE(ImGui::FindWindowByName("Inspector")->ContentSize.y > 0.0f);
 
     // Opening returns to the Objects category and reports creation errors inline without closing.
     window.Open();

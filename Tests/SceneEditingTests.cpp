@@ -466,8 +466,8 @@ TEST_CASE("Renamed Properties and Content Browser panels render headlessly with 
     Ed::InspectorPanel inspector;
     Ed::AssetsBrowserPanel browser;
     Ed::SceneHierarchyPanel hierarchy;
-    REQUIRE(std::string{inspector.GetName()} == "Properties");
-    REQUIRE(std::string{browser.GetName()} == "Content Browser");
+    REQUIRE(std::string{inspector.GetName()} == "Inspector");
+    REQUIRE(std::string{browser.GetName()} == "Asset Browser");
     REQUIRE(std::string{hierarchy.GetName()} == "Hierarchy");
 
     Scene scene;
@@ -489,7 +489,7 @@ TEST_CASE("Renamed Properties and Content Browser panels render headlessly with 
     };
     renderFrame();
     renderFrame();
-    ImGuiWindow* properties = ImGui::FindWindowByName("Properties");
+    ImGuiWindow* properties = ImGui::FindWindowByName("Inspector");
     ImGuiWindow* hierarchyWindow = ImGui::FindWindowByName("Hierarchy");
     REQUIRE(properties != nullptr);
     REQUIRE(hierarchyWindow != nullptr);
@@ -527,7 +527,7 @@ TEST_CASE("Rigid body authoring renders in Properties and supports editor undo")
     };
     renderFrame();
     renderFrame();
-    const float withoutBody = ImGui::FindWindowByName("Properties")->ContentSize.y;
+    const float withoutBody = ImGui::FindWindowByName("Inspector")->ContentSize.y;
     REQUIRE(withoutBody > 0.0f);
 
     auto& body = scene.GetRegistry().Emplace<RigidBodyComponent>(entity);
@@ -542,7 +542,7 @@ TEST_CASE("Rigid body authoring renders in Properties and supports editor undo")
     body.AngularFactor = {0.0f, 1.0f, 0.0f};
     renderFrame();
     renderFrame();
-    REQUIRE(ImGui::FindWindowByName("Properties")->ContentSize.y > withoutBody + 20.0f);
+    REQUIRE(ImGui::FindWindowByName("Inspector")->ContentSize.y > withoutBody + 20.0f);
 
     // Physics edits participate in editor undo/redo through scene snapshots.
     editor.NotifySceneChanged("Add Rigid Body");
