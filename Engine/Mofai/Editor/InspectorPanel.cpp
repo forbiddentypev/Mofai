@@ -12,6 +12,8 @@
 #include <Audio/Audio.h>
 #include <Particles/Particles.h>
 #include <Scene/CameraUtils.h>
+#include <Scene/ComponentRegistry.h>
+#include <Scripting/Script.h>
 #include <imgui.h>
 
 #include <algorithm>
@@ -887,61 +889,192 @@ namespace Mofai::Editor
             }
         }
 
+        void DrawSceneInstanceInspector(PanelContext& context, Entity entity)
+        {
+            auto& registry = context.ActiveScene->GetRegistry();
+            if (!registry.Has<SceneInstanceComponent>(entity) ||
+                !ImGui::CollapsingHeader("Scene Instance", ImGuiTreeNodeFlags_DefaultOpen))
+                return;
+
+            SceneInstanceComponent& instance = registry.Get<SceneInstanceComponent>(entity);
+            ImGui::Text("Source: %s", instance.SourceScene.c_str());
+            ImGui::TextDisabled("Instance ID: %s", instance.InstanceId.c_str());
+            if (instance.WrapperRoot)
+                ImGui::TextDisabled("Wrapper root (multi-root or empty source scene).");
+            if (ImGui::Checkbox("Auto-refresh from source", &instance.AutoRefresh) && context.Owner)
+                context.Owner->NotifySceneChanged("Edit Scene Instance");
+            if (context.Owner)
+            {
+                if (ImGui::Button("Refresh Instance"))
+                {
+                    std::string error;
+                    if (!context.Owner->RefreshSceneInstance(entity, &error) &&
+                        context.ConsoleMessages && !error.empty())
+                        context.ConsoleMessages->push_back("Refresh instance failed: " + error);
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("Open Source Scene"))
+                {
+                    std::string error;
+                    if (!context.Owner->OpenInstanceSourceScene(entity, &error) &&
+                        context.ConsoleMessages && !error.empty())
+                        context.ConsoleMessages->push_back("Open source scene failed: " + error);
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("Unpack"))
+                {
+                    std::string error;
+                    if (!context.Owner->UnpackSceneInstance(entity, &error) &&
+                        context.ConsoleMessages && !error.empty())
+                        context.ConsoleMessages->push_back("Unpack instance failed: " + error);
+                }
+            }
+        }
+
+        void DrawScriptInspector(PanelContext& context, Entity entity)
+        {
+            auto& registry = context.ActiveScene->GetRegistry();
+            if (!registry.Has<ScriptComponent>(entity) ||
+                !ImGui::CollapsingHeader("Scripts", ImGuiTreeNodeFlags_DefaultOpen))
+                return;
+
+            ScriptComponent& component = registry.Get<ScriptComponent>(entity);
+            if (component.Scripts.empty())
+            {
+                ImGui::TextDisabled("No scripts attached.");
+                return;
+            }
+            bool changed = false;
+            std::size_t removeIndex = component.Scripts.size();
+            for (std::size_t i = 0; i < component.Scripts.size(); ++i)
+            {
+                ScriptEntry& entry = component.Scripts[i];
+                ImGui::PushID(static_cast<int>(i));
+                if (ImGui::Checkbox("##Enabled", &entry.Enabled))
+                    changed = true;
+                ImGui::SameLine();
+                const auto meta = FindRegisteredScript(entry.Name);
+                if (meta)
+                {
+                    ImGui::TextUnformatted(entry.Name.c_str());
+                    if (!meta->Description.empty())
+                        ImGui::SetItemTooltip("%s", meta->Description.c_str());
+                }
+                else
+                {
+                    ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.25f, 1.0f),
+                        "%s (unregistered)", entry.Name.c_str());
+                    ImGui::SetItemTooltip("This script is not currently registered in ScriptRegistry.");
+                }
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Remove"))
+                    removeIndex = i;
+                ImGui::PopID();
+            }
+            if (removeIndex < component.Scripts.size())
+            {
+                component.Scripts.erase(component.Scripts.begin() + static_cast<std::ptrdiff_t>(removeIndex));
+                if (component.Scripts.empty())
+                    registry.Remove<ScriptComponent>(entity);
+                if (context.Owner)
+                    context.Owner->NotifySceneChanged("Remove Script");
+                return;
+            }
+            if (changed && context.Owner)
+                context.Owner->NotifySceneChanged("Edit Script");
+        }
+
         void DrawAddComponentMenu(PanelContext& context, Entity entity)
         {
+            RegisterRuntimeComponents();
             auto& registry = context.ActiveScene->GetRegistry();
             if (ImGui::Button("Add Component"))
                 ImGui::OpenPopup("Add Component Menu");
             if (!ImGui::BeginPopup("Add Component Menu"))
                 return;
+
             bool added = false;
-            if (!registry.Has<CameraComponent>(entity) && ImGui::MenuItem("Camera"))
+            const std::vector<ComponentDescriptor> descriptors = GetComponentDescriptors();
+
+            // Collect ordered categories with "Physics" prioritized first among submenus for usability.
+            std::vector<std::string> categories;
+            auto addCategory = [&](const std::string& category) {
+                if (category.empty())
+                    return;
+                if (std::find(categories.begin(), categories.end(), category) == categories.end())
+                    categories.push_back(category);
+            };
+            addCategory("Physics");
+            for (const ComponentDescriptor& desc : descriptors)
             {
-                CameraComponent camera;
-                camera.Primary = !HasPrimaryCamera(*context.ActiveScene);
-                registry.Emplace<CameraComponent>(entity, camera);
-                added = true;
+                if (!desc.Hidden)
+                    addCategory(desc.Category);
             }
-            if (!registry.Has<AudioSourceComponent>(entity) && ImGui::MenuItem("Audio Source"))
+
+            // Render grouped submenus dynamically from ComponentRegistry.
+            for (const std::string& category : categories)
             {
-                registry.Emplace<AudioSourceComponent>(entity);
-                added = true;
+                bool hasVisibleInCategory = false;
+                for (const ComponentDescriptor& desc : descriptors)
+                {
+                    if (!desc.Hidden && desc.Category == category)
+                    {
+                        hasVisibleInCategory = true;
+                        break;
+                    }
+                }
+                if (!hasVisibleInCategory)
+                    continue;
+                if (ImGui::BeginMenu(category.c_str()))
+                {
+                    for (const ComponentDescriptor& desc : descriptors)
+                    {
+                        if (desc.Hidden || desc.Category != category)
+                            continue;
+                        const bool canAdd = desc.CanAdd && desc.CanAdd(registry, entity);
+                        if (ImGui::MenuItem(desc.Name.c_str(), nullptr, false, canAdd))
+                        {
+                            std::string error;
+                            if (AddComponentToEntity(registry, entity, desc.Name, &error))
+                                added = true;
+                            else if (context.ConsoleMessages && !error.empty())
+                                context.ConsoleMessages->push_back(error);
+                        }
+                    }
+                    ImGui::EndMenu();
+                }
             }
-            if (!registry.Has<AudioListenerComponent>(entity) && ImGui::MenuItem("Audio Listener"))
+
+            // Dynamic Script submenu powered by the ECS ScriptRegistry.
+            if (ImGui::BeginMenu("Script"))
             {
-                registry.Emplace<AudioListenerComponent>(entity);
-                added = true;
+                const std::vector<ScriptMetadata> scripts = GetRegisteredScripts();
+                if (scripts.empty())
+                {
+                    ImGui::TextDisabled("No scripts registered.");
+                }
+                else
+                {
+                    const ScriptComponent* existing = registry.Has<ScriptComponent>(entity)
+                        ? &registry.Get<ScriptComponent>(entity)
+                        : nullptr;
+                    for (const ScriptMetadata& script : scripts)
+                    {
+                        const bool alreadyAttached = existing && existing->HasScript(script.Name);
+                        if (ImGui::MenuItem(script.Name.c_str(), nullptr, alreadyAttached, !alreadyAttached))
+                        {
+                            if (!registry.Has<ScriptComponent>(entity))
+                                registry.Emplace<ScriptComponent>(entity);
+                            if (registry.Get<ScriptComponent>(entity).AddScript(script.Name, true))
+                                added = true;
+                        }
+                        if (!script.Description.empty() && ImGui::IsItemHovered())
+                            ImGui::SetTooltip("%s", script.Description.c_str());
+                    }
+                }
+                ImGui::EndMenu();
             }
-            if (!registry.Has<RigidBodyComponent>(entity) &&
-                !registry.Has<CharacterControllerComponent>(entity) && ImGui::MenuItem("Rigid Body"))
-            {
-                registry.Emplace<RigidBodyComponent>(entity);
-                added = true;
-            }
-            if (!registry.Has<CharacterControllerComponent>(entity) &&
-                !registry.Has<RigidBodyComponent>(entity) && ImGui::MenuItem("Character Controller"))
-            {
-                registry.Emplace<CharacterControllerComponent>(entity);
-                added = true;
-            }
-            if (registry.Has<RenderableComponent>(entity) && !registry.Has<AnimatorComponent>(entity) &&
-                ImGui::MenuItem("Animator"))
-            {
-                AnimatorComponent animator;
-                animator.Model = registry.Get<RenderableComponent>(entity).Model;
-                registry.Emplace<AnimatorComponent>(entity, std::move(animator));
-                added = true;
-            }
-            if (!registry.Has<ParticleEmitterComponent>(entity) && ImGui::MenuItem("Particle Emitter"))
-            {
-                registry.Emplace<ParticleEmitterComponent>(entity);
-                added = true;
-            }
-            if (!registry.Has<NavigationAgentComponent>(entity) && ImGui::MenuItem("Navigation Agent"))
-            {
-                registry.Emplace<NavigationAgentComponent>(entity);
-                added = true;
-            }
+
             if (added && context.Owner)
                 context.Owner->NotifySceneChanged("Add Component");
             ImGui::EndPopup();
@@ -976,6 +1109,8 @@ namespace Mofai::Editor
             ImGui::End();
             return;
         }
+        if (context.Owner && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
+            context.Owner->SetFocusedPanel(FocusedEditorPanel::Inspector);
         if (!context.ActiveScene || (!context.Selection && !context.SelectedEntities))
         {
             ImGui::TextUnformatted("Select an entity to inspect its properties.");
@@ -1136,6 +1271,8 @@ namespace Mofai::Editor
         }
 
         ImGui::Separator();
+        DrawSceneInstanceInspector(context, entity);
+        DrawScriptInspector(context, entity);
         DrawRenderableInspector(context, entity);
         DrawRigidBodyInspector(context, entity);
         DrawCharacterControllerInspector(context, entity);

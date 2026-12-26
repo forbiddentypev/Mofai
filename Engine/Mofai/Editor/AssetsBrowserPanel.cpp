@@ -64,6 +64,7 @@ namespace Mofai::Editor
                 case AssetType::Audio: return "Audio";
                 case AssetType::Font: return "Font";
                 case AssetType::Script: return "Script";
+                case AssetType::Text: return "Text";
                 case AssetType::ActionMap: return "Action Map";
                 default: return "File";
             }
@@ -671,6 +672,8 @@ namespace Mofai::Editor
             ImGui::End();
             return;
         }
+        if (context.Owner && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
+            context.Owner->SetFocusedPanel(FocusedEditorPanel::AssetsBrowser);
 
         m_IconCache.BeginFrame();
         if (!context.Assets || !context.Assets->IsInitialized())
@@ -1001,14 +1004,24 @@ namespace Mofai::Editor
                 if (record->Type == AssetType::Model)
                     ImGui::TextDisabled("Double-click to spawn in the active scene");
                 else if (record->Type == AssetType::Scene)
-                    ImGui::TextDisabled("Double-click to open the scene");
+                    ImGui::TextDisabled("Double-click to open | Drag into Hierarchy/Viewport to instance");
                 else if (record->Type == AssetType::ActionMap)
                     ImGui::TextDisabled("Double-click to open in Action Map");
+                else if (CodeEditorPanel::IsSupportedTextPath(record->RelativePath))
+                    ImGui::TextDisabled("Double-click to open text file");
                 else if (CodeEditorPanel::IsSupportedSourcePath(record->RelativePath))
                     ImGui::TextDisabled("Double-click to open source");
                 else
                     ImGui::TextDisabled("Click to select");
                 ImGui::EndTooltip();
+            }
+            if (record->Type == AssetType::Scene &&
+                ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID))
+            {
+                const std::string relative = record->RelativePath.generic_string();
+                ImGui::SetDragDropPayload("MOFAI_ASSET_SCENE", relative.c_str(), relative.size() + 1);
+                ImGui::Text("Instance %s", tile.Name.c_str());
+                ImGui::EndDragDropSource();
             }
             if (clicked)
                 SelectAsset(*record);
@@ -1027,7 +1040,7 @@ namespace Mofai::Editor
             if (doubleClicked && context.Owner && record->Type == AssetType::ActionMap)
                 context.Owner->OpenActionMapAsset(record->Id);
             if (doubleClicked && context.Owner &&
-                CodeEditorPanel::IsSupportedSourcePath(record->RelativePath))
+                CodeEditorPanel::IsSupportedDocumentPath(record->RelativePath))
             {
                 std::string error;
                 if (!context.Owner->OpenSourceFile(registry.GetRoot() / record->RelativePath, &error) &&
@@ -1035,6 +1048,42 @@ namespace Mofai::Editor
                 {
                     context.ConsoleMessages->push_back(error);
                 }
+            }
+            if (ImGui::BeginPopupContextItem("##AssetTileContext"))
+            {
+                if (context.Owner && ImGui::MenuItem("Copy Asset", "Ctrl+C"))
+                {
+                    SelectAsset(*record);
+                    std::string error;
+                    if (!context.Owner->CopyAsset(record->Id, &error) && context.ConsoleMessages && !error.empty())
+                        context.ConsoleMessages->push_back(error);
+                }
+                if (context.Owner && record->Type == AssetType::Scene &&
+                    ImGui::MenuItem("Instance in Active Scene"))
+                {
+                    std::string error;
+                    if (!context.Owner->InstantiateScene(record->RelativePath, {}, nullptr, &error) &&
+                        context.ConsoleMessages && !error.empty())
+                        context.ConsoleMessages->push_back("Instance scene failed: " + error);
+                }
+                if (context.Owner && record->Type == AssetType::Scene &&
+                    ImGui::MenuItem("Open Scene"))
+                {
+                    std::string error;
+                    if (!context.Owner->OpenScene(registry.GetRoot() / record->RelativePath, &error) &&
+                        context.ConsoleMessages && !error.empty())
+                        context.ConsoleMessages->push_back("Open scene failed: " + error);
+                }
+                if (context.Owner && CodeEditorPanel::IsSupportedDocumentPath(record->RelativePath) &&
+                    ImGui::MenuItem(CodeEditorPanel::IsSupportedTextPath(record->RelativePath)
+                        ? "Open Text File" : "Open Source"))
+                {
+                    std::string error;
+                    if (!context.Owner->OpenSourceFile(registry.GetRoot() / record->RelativePath, &error) &&
+                        context.ConsoleMessages && !error.empty())
+                        context.ConsoleMessages->push_back(error);
+                }
+                ImGui::EndPopup();
             }
             ImGui::PopID();
         }
@@ -1058,6 +1107,18 @@ namespace Mofai::Editor
             }
         }
         ImGui::EndChild();
+        if (context.Owner && ImGui::BeginPopupContextWindow("##AssetGridContext",
+                ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems))
+        {
+            if (ImGui::MenuItem("Paste Asset Here", "Ctrl+V", false, context.Owner->HasClipboardAsset()))
+            {
+                std::string error;
+                if (!context.Owner->PasteAsset(m_CurrentFolder, nullptr, &error) &&
+                    context.ConsoleMessages && !error.empty())
+                    context.ConsoleMessages->push_back("Paste asset failed: " + error);
+            }
+            ImGui::EndPopup();
+        }
 
         const AssetRecord* selected = registry.Find(m_SelectedAsset);
         if (!selected)
@@ -1068,6 +1129,18 @@ namespace Mofai::Editor
         ImGui::BeginChild("##AssetDetails", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
         RenderDetails(context, registry, selected);
         ImGui::EndChild();
+        if (context.Owner && ImGui::BeginPopupContextWindow("##AssetGridContext",
+                ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems))
+        {
+            if (ImGui::MenuItem("Paste Asset Here", "Ctrl+V", false, context.Owner->HasClipboardAsset()))
+            {
+                std::string error;
+                if (!context.Owner->PasteAsset(m_CurrentFolder, nullptr, &error) &&
+                    context.ConsoleMessages && !error.empty())
+                    context.ConsoleMessages->push_back("Paste asset failed: " + error);
+            }
+            ImGui::EndPopup();
+        }
 
         if (hasPendingNavigation)
             NavigateToFolder(pendingFolder);

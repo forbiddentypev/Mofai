@@ -206,6 +206,7 @@ namespace Mofai::Editor::AssetBrowserModel
             case AssetType::Shader: return EditorIcon::Shader;
             case AssetType::Texture: return EditorIcon::Texture;
             case AssetType::Script: return EditorIcon::Script;
+            case AssetType::Text:
             case AssetType::ActionMap:
             case AssetType::Font: return EditorIcon::Script;
             case AssetType::Unknown: return EditorIcon::Script;

@@ -47,6 +47,24 @@ namespace Mofai::Editor
 {
     enum class PlayState { Editing, Playing, Paused };
 
+    enum class FocusedEditorPanel
+    {
+        None,
+        Viewport,
+        Hierarchy,
+        Inspector,
+        AssetsBrowser,
+        CodeEditor,
+        Other
+    };
+
+    enum class ClipboardContentKind
+    {
+        None,
+        Entities,
+        Asset
+    };
+
     // Editor tools borrow the Scene and UI layer. They do not own application or rendering systems.
     class Editor
     {
@@ -200,6 +218,42 @@ namespace Mofai::Editor
         // Duplicates selected roots and their children; duplicated roots become selected.
         [[nodiscard]] bool DuplicateSelected(std::string* error = nullptr);
         [[nodiscard]] bool DuplicateEntity(Entity entity, Entity& duplicate, std::string* error = nullptr);
+
+        // Panel-aware clipboard and shortcut actions.
+        void SetFocusedPanel(FocusedEditorPanel panel) noexcept { m_FocusedPanel = panel; }
+        [[nodiscard]] FocusedEditorPanel GetFocusedPanel() const noexcept { return m_FocusedPanel; }
+        [[nodiscard]] ClipboardContentKind GetClipboardKind() const noexcept { return m_ClipboardKind; }
+        [[nodiscard]] bool HasClipboardEntities() const noexcept
+        {
+            return m_ClipboardKind == ClipboardContentKind::Entities && !m_ClipboardEntities.empty();
+        }
+        [[nodiscard]] bool HasClipboardAsset() const noexcept
+        {
+            return m_ClipboardKind == ClipboardContentKind::Asset && m_ClipboardAssetId.IsValid();
+        }
+        [[nodiscard]] bool CopySelectedEntities(std::string* error = nullptr);
+        [[nodiscard]] bool PasteEntities(Entity parent = {}, std::string* error = nullptr);
+        [[nodiscard]] bool CopyAsset(const AssetId& assetId, std::string* error = nullptr);
+        [[nodiscard]] bool PasteAsset(
+            const std::filesystem::path& destinationFolder,
+            AssetId* outNewAssetId = nullptr,
+            std::string* error = nullptr);
+        [[nodiscard]] bool HandleCopyShortcut(std::string* error = nullptr);
+        [[nodiscard]] bool HandlePasteShortcut(std::string* error = nullptr);
+
+        // Reusable scene instancing / composition.
+        [[nodiscard]] bool InstantiateScene(
+            const std::filesystem::path& scenePath,
+            Entity parent = {},
+            Entity* outInstanceRoot = nullptr,
+            std::string* error = nullptr);
+        [[nodiscard]] bool RefreshSceneInstance(Entity instanceRoot, std::string* error = nullptr);
+        [[nodiscard]] bool RefreshAllSceneInstances(
+            bool forceAll = false,
+            std::size_t* outRefreshed = nullptr,
+            std::string* error = nullptr);
+        [[nodiscard]] bool UnpackSceneInstance(Entity instanceRoot, std::string* error = nullptr);
+        [[nodiscard]] bool OpenInstanceSourceScene(Entity instanceRoot, std::string* error = nullptr);
 
         [[nodiscard]] bool CanUndo() const noexcept { return m_History.CanUndo(); }
         [[nodiscard]] bool CanRedo() const noexcept { return m_History.CanRedo(); }
@@ -380,6 +434,11 @@ namespace Mofai::Editor
         char m_NewSceneFolderName[128]{};
         Entity m_Selection;
         std::vector<Entity> m_SelectedEntities;
+        FocusedEditorPanel m_FocusedPanel = FocusedEditorPanel::None;
+        ClipboardContentKind m_ClipboardKind = ClipboardContentKind::None;
+        std::string m_ClipboardEntities;
+        AssetId m_ClipboardAssetId;
+        std::filesystem::path m_ClipboardAssetRelativePath;
         UndoHistory m_History;
         std::string m_HistoryBaseline;
         std::vector<std::uint32_t> m_HistoryBaselineSelection;

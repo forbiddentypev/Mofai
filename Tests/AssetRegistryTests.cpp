@@ -120,7 +120,7 @@ TEST_CASE("Asset catalog honors default ignore rules and custom rules")
     REQUIRE(catalog.GetAssets()[0].RelativePath.generic_string() == "assets/visible.png");
     REQUIRE(catalog.GetAssets()[0].Type == Mofai::AssetType::Texture);
     REQUIRE(catalog.GetAssets()[1].RelativePath.generic_string() == "sub/keep.txt");
-    REQUIRE(catalog.GetAssets()[1].Type == Mofai::AssetType::Unknown);
+    REQUIRE(catalog.GetAssets()[1].Type == Mofai::AssetType::Text);
 
     Mofai::AssetIgnoreRules customRules;
     customRules.IgnoredDirectoryNames.clear();
@@ -509,7 +509,7 @@ TEST_CASE("Asset registry safe rename and move rejects traversal, overwrites, an
     REQUIRE(error.empty());
     REQUIRE_FALSE(std::filesystem::exists(root / "textures/b.png"));
     REQUIRE(std::filesystem::is_regular_file(root / "misc/b.txt"));
-    REQUIRE(registry.Find(bId)->Type == Mofai::AssetType::Unknown);
+    REQUIRE(registry.Find(bId)->Type == Mofai::AssetType::Text);
 
     // Rename of a material that stays in its directory keeps its dependencies.
     const Mofai::AssetId vertId = registry.FindByPath("shaders/mesh.vert")->Id;

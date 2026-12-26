@@ -18,6 +18,8 @@ namespace Mofai::Editor
         ~AssetsBrowserPanel() override;
 
         void Render(PanelContext& context) override;
+        [[nodiscard]] const AssetId& GetSelectedAsset() const noexcept { return m_SelectedAsset; }
+        [[nodiscard]] const std::filesystem::path& GetCurrentFolder() const noexcept { return m_CurrentFolder; }
         // Must be called before the borrowed Renderer/OpenGL context is destroyed.
         void ReleaseGraphicsResources(Renderer& renderer) noexcept;
         // Forget resources without touching GL; used only after the context is already gone.

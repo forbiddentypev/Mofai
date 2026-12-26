@@ -654,7 +654,7 @@ TEST_CASE("Asset classification and Content Browser model recognize expanded mod
             AssetType::Model);
     }
     REQUIRE(Mofai::ClassifyAssetType("models/Sample.xyz") == AssetType::Unknown);
-    REQUIRE(Mofai::ClassifyAssetType("models/Sample.txt") == AssetType::Unknown);
+    REQUIRE(Mofai::ClassifyAssetType("models/Sample.txt") == AssetType::Text);
 
     TempRoot root("classification");
     const char* filenames[] = {

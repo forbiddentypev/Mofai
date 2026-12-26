@@ -1,5 +1,9 @@
 #include "Navigation.h"
 
+#include <Scene/ComponentRegistry.h>
+
+#include <mutex>
+
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -81,9 +85,23 @@ namespace Mofai
     }
     void NavigationSystem::RegisterSerializers()
     {
-        RegisterComponentSerializer(MakeComponentSerializer<NavigationAgentComponent>("NavigationAgent",1,
-            [](const auto& c,ComponentWriter& w,std::string&){w.Vector3("destination",c.Destination);w.Float("speed",c.Speed);w.Bool("enabled",c.Enabled);return true;},
-            [](auto& c,const ComponentReader& r,std::string& e){return r.Vector3("destination",c.Destination)&&r.Float("speed",c.Speed)&&r.Bool("enabled",c.Enabled)&&r.Finish(e);}));
+        static std::once_flag once;
+        std::call_once(once, [] {
+            RegisterComponentSerializer(MakeComponentSerializer<NavigationAgentComponent>("NavigationAgent",1,
+                [](const auto& c,ComponentWriter& w,std::string&){w.Vector3("destination",c.Destination);w.Float("speed",c.Speed);w.Bool("enabled",c.Enabled);return true;},
+                [](auto& c,const ComponentReader& r,std::string& e){return r.Vector3("destination",c.Destination)&&r.Float("speed",c.Speed)&&r.Bool("enabled",c.Enabled)&&r.Finish(e);}));
+            RegisterComponentDescriptor(ComponentDescriptor{
+                .Name = "Navigation Agent",
+                .Category = "Navigation",
+                .Order = 10,
+                .CanAdd = [](const Registry& registry, Entity entity) {
+                    return registry.IsAlive(entity) && !registry.Has<NavigationAgentComponent>(entity);
+                },
+                .Add = [](Registry& registry, Entity entity) {
+                    registry.Emplace<NavigationAgentComponent>(entity);
+                },
+            });
+        });
     }
     void NavigationSystem::Update(Scene& scene,const NavigationGrid& grid,float dt) const
     {

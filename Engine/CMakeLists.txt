@@ -212,8 +212,11 @@ target_link_libraries(MofaiProject PUBLIC MofaiAssets)
 # Scene, ECS components and component serialization.
 add_library(MofaiScene STATIC
     Mofai/Scene/Scene.cpp
+    Mofai/Scene/ComponentRegistry.cpp
     Mofai/Scene/ComponentSerialization.cpp
     Mofai/Scene/CameraUtils.cpp
+    Mofai/Scene/SceneInstancing.cpp
+    Mofai/Scripting/Script.cpp
 )
 mofai_configure_target(MofaiScene)
 target_link_libraries(MofaiScene PUBLIC MofaiCore MofaiAssets MofaiMath)

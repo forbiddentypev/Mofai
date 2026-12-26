@@ -1,5 +1,7 @@
 #include "ParticleSystem.h"
 
+#include <Scene/ComponentRegistry.h>
+
 #include <algorithm>
 #include <cmath>
 #include <mutex>
@@ -65,6 +67,17 @@ namespace Mofai
                     }
                     return true;
                 }));
+            RegisterComponentDescriptor(ComponentDescriptor{
+                .Name = "Particle Emitter",
+                .Category = "Effects",
+                .Order = 10,
+                .CanAdd = [](const Registry& registry, Entity entity) {
+                    return registry.IsAlive(entity) && !registry.Has<ParticleEmitterComponent>(entity);
+                },
+                .Add = [](Registry& registry, Entity entity) {
+                    registry.Emplace<ParticleEmitterComponent>(entity);
+                },
+            });
         });
     }
 

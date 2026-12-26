@@ -322,9 +322,12 @@ must not depend on the Editor, UI, ImGui, or OpenGL.
     names, traversal, empty paths, and line-breaking characters.
 -   **Classification and hashing:** `ClassifyAssetType` maps common
     extensions case-insensitively (including `.artmat` materials,
-    shaders, textures, models, scripts, scenes, audio, and fonts).
-    `AssetHash` computes a deterministic content hash used to reconcile
-    records.
+    shaders, textures, models, scripts, plain text `.txt` as
+    `AssetType::Text`, scenes, audio, and fonts). `AssetType::Text`
+    remains distinct from C/C++ source files (`AssetType::Script`), so
+    folders containing only `.txt` files are not treated as code
+    folders. `AssetHash` computes a deterministic content hash used to
+    reconcile records.
 -   **AssetCatalog:** The older read-only recursive file index remains
     available. It returns sorted relative paths with basic type and size
     metadata, ignores configured directories/extensions, rejects path
@@ -538,6 +541,29 @@ entity removes only that entity and promotes its direct children to
 roots while retaining their local transforms. Runtime components register
 versioned serializers and persist asset references.
 
+-   **Extensible Component Registry (`Scene/ComponentRegistry`):** Subsystems
+    register `ComponentDescriptor` entries (name, menu category, ordering,
+    uniqueness/compatibility predicate `CanAdd`, and `Add` factory) alongside
+    their component serializers. The Inspector's **Add Component** menu builds
+    grouped submenus dynamically (including **Physics** for Rigid Body,
+    Box/Sphere/Capsule/Plane/Mesh Colliders, and Character Controller),
+    preventing duplicate or conflicting physics components without hard-coded
+    editor switch tables.
+-   **Scene Instancing (`Scene/SceneInstancing`):** `SceneInstanceComponent`
+    links an instanced scene root in a destination scene to its source
+    `.scene` asset (`SourceScene`, unique `InstanceId`, `AutoRefresh`,
+    `WrapperRoot`). `InstantiateSceneAsset` clones hierarchy and registered
+    components into fresh unique entity IDs, rejects recursive cycles, clears
+    conflicting primary cameras, regenerates nested `InstanceId`s, and never
+    modifies the source file. `RefreshSceneInstance` /
+    `RefreshSceneInstances` propagate source edits while preserving the
+    instance root's local transform, name, parent, and `InstanceId`.
+    `Editor::OpenScene` automatically refreshes instances with
+    `AutoRefresh` enabled; frozen instances update only on explicit refresh.
+    Users can drag `.scene` assets from the Content Browser into the
+    Hierarchy or Viewport, inspect/refresh/unpack them, or open their source
+    scene independently.
+
 ### 2.13 Audio
 
 Provides audio playback and processing.
@@ -736,9 +762,26 @@ separate.
     configuration, target, executable(s)); `IsBuildOutdated` reports when
     sources/CMake files are newer than the executable or when the recorded
     CMake file, build directory, or build configuration differ.
--   **CodeEditorPanel:** Provides dockable, per-file source editing and
-    unsaved-document state inside the Editor, including re-keying open
-    documents after asset moves and warning about externally rewritten
+-   **ECS Runtime Scripting (`Scripting/Script`):** Coexists with the C++
+    project build/reflection tooling above. Reusable gameplay scripts derive
+    from `Mofai::Script` (`OnAttach`, `OnStart`, `OnUpdate(float)`,
+    `OnFixedUpdate(float)`, `OnDestroy`), access the owning `Entity`, `Scene`,
+    `Transform`, components, and `SceneRuntime`, and register via
+    `MOFAI_REGISTER_SCRIPT` or `RegisterScript`. `ScriptComponent` stores an
+    ordered list of `{Name, Enabled}` entries so multiple scripts can attach to
+    one entity, serialize in scene files, copy/paste, and instance cleanly.
+    `ScriptRuntime` is owned by `SceneRuntime` (disabled during Edit Mode
+    preview), executes lifecycle callbacks in deterministic order, catches and
+    records script exceptions and missing registrations without crashing
+    sibling scripts, and tears down instances cleanly on disable, destruction,
+    or shutdown.
+-   **CodeEditorPanel:** Provides dockable, per-file editing and
+    unsaved-document state inside the Editor for both C/C++ source files
+    (`IsSupportedSourcePath`) and plain `.txt` assets
+    (`IsSupportedTextPath`), validating UTF-8 / rejecting binary null bytes,
+    preserving exact contents (including line endings and UTF-8 BOM),
+    disabling C++ syntax highlighting/symbols for plain text, re-keying open
+    documents after asset moves, and warning about externally rewritten
     or removed files with explicit reload.
 
 `ScriptEngine::BuildCurrentProject` always uses `<project>/CMakeLists.txt`

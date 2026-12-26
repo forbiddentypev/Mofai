@@ -79,10 +79,16 @@ namespace Mofai
             {
                 if (value < 0)
                     return false;
+                if (static_cast<std::uint64_t>(value) >
+                    static_cast<std::uint64_t>((std::numeric_limits<T>::max)()))
+                    return false;
             }
-            if (value < static_cast<std::int64_t>((std::numeric_limits<T>::min)()) ||
-                value > static_cast<std::int64_t>((std::numeric_limits<T>::max)()))
-                return false;
+            else
+            {
+                if (value < static_cast<std::int64_t>((std::numeric_limits<T>::min)()) ||
+                    value > static_cast<std::int64_t>((std::numeric_limits<T>::max)()))
+                    return false;
+            }
             out = static_cast<T>(value);
             return true;
         }
@@ -110,6 +116,7 @@ namespace Mofai
         // Returns false with an empty error when the entity does not have this component.
         std::function<bool(const Registry&, Entity, ComponentWriter&, std::string&)> Save;
         std::function<bool(Registry&, Entity, const ComponentReader&, std::string&)> Load;
+        std::function<void(Registry&, Entity)> Remove;
     };
 
     // Component serializers are global type metadata shared by every Scene instance.
@@ -145,6 +152,10 @@ namespace Mofai
                 registry.Remove<T>(entity);
             registry.Emplace<T>(entity, std::move(value));
             return true;
+        };
+        serializer.Remove = [](Registry& registry, Entity entity) {
+            if (registry.IsAlive(entity) && registry.Has<T>(entity))
+                registry.Remove<T>(entity);
         };
         return serializer;
     }

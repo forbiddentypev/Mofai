@@ -1,4 +1,5 @@
 #include "CodeEditorPanel.h"
+#include "Editor.h"
 #include "EditorDock.h"
 
 #include <imgui.h>
@@ -92,6 +93,90 @@ namespace Mofai::Editor
                 extension == ".hh" || extension == ".inl";
         }
 
+        bool IsTextExtension(const std::filesystem::path& path)
+        {
+            std::string extension = path.extension().string();
+            std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char ch) {
+                return static_cast<char>(std::tolower(ch));
+            });
+            return extension == ".txt";
+        }
+
+        bool IsValidUtf8Text(std::string_view text, bool& outHasBom, std::string& outError) noexcept
+        {
+            outHasBom = text.size() >= 3 &&
+                static_cast<unsigned char>(text[0]) == 0xEFu &&
+                static_cast<unsigned char>(text[1]) == 0xBBu &&
+                static_cast<unsigned char>(text[2]) == 0xBFu;
+            const unsigned char* bytes = reinterpret_cast<const unsigned char*>(text.data());
+            const std::size_t size = text.size();
+            std::size_t i = outHasBom ? 3 : 0;
+            while (i < size)
+            {
+                const unsigned char b = bytes[i];
+                if (b == 0)
+                {
+                    outError = "File contains binary null bytes and cannot be safely edited as text.";
+                    return false;
+                }
+                if (b <= 0x7Fu)
+                {
+                    ++i;
+                    continue;
+                }
+                if ((b & 0xE0u) == 0xC0u)
+                {
+                    if (i + 1 >= size || (bytes[i + 1] & 0xC0u) != 0x80u || b < 0xC2u)
+                    {
+                        outError = "File contains invalid UTF-8 byte sequence.";
+                        return false;
+                    }
+                    i += 2;
+                    continue;
+                }
+                if ((b & 0xF0u) == 0xE0u)
+                {
+                    if (i + 2 >= size || (bytes[i + 1] & 0xC0u) != 0x80u ||
+                        (bytes[i + 2] & 0xC0u) != 0x80u)
+                    {
+                        outError = "File contains invalid UTF-8 byte sequence.";
+                        return false;
+                    }
+                    const unsigned int cp = ((b & 0x0Fu) << 12) |
+                        ((bytes[i + 1] & 0x3Fu) << 6) | (bytes[i + 2] & 0x3Fu);
+                    if (cp < 0x800u || (cp >= 0xD800u && cp <= 0xDFFFu))
+                    {
+                        outError = "File contains invalid UTF-8 code point.";
+                        return false;
+                    }
+                    i += 3;
+                    continue;
+                }
+                if ((b & 0xF8u) == 0xF0u)
+                {
+                    if (i + 3 >= size || (bytes[i + 1] & 0xC0u) != 0x80u ||
+                        (bytes[i + 2] & 0xC0u) != 0x80u || (bytes[i + 3] & 0xC0u) != 0x80u)
+                    {
+                        outError = "File contains invalid UTF-8 byte sequence.";
+                        return false;
+                    }
+                    const unsigned int cp = ((b & 0x07u) << 18) |
+                        ((bytes[i + 1] & 0x3Fu) << 12) | ((bytes[i + 2] & 0x3Fu) << 6) |
+                        (bytes[i + 3] & 0x3Fu);
+                    if (cp < 0x10000u || cp > 0x10FFFFu)
+                    {
+                        outError = "File contains invalid UTF-8 code point.";
+                        return false;
+                    }
+                    i += 4;
+                    continue;
+                }
+                outError = "File contains invalid UTF-8 byte sequence.";
+                return false;
+            }
+            return true;
+        }
+
         std::string NormalizeKey(const std::filesystem::path& path)
         {
             std::error_code fsError;
@@ -174,7 +259,7 @@ namespace Mofai::Editor
                 return 0;
             }
 
-            if (data->EventFlag == ImGuiInputTextFlags_CallbackEdit)
+            if (!doc.PlainText && data->EventFlag == ImGuiInputTextFlags_CallbackEdit)
             {
                 // Expand typed tab into 4 spaces so text width matches syntax overlay.
                 if (data->BufTextLen == state->PreviousLength + 1 &&
@@ -467,6 +552,16 @@ namespace Mofai::Editor
         return IsSourceExtension(path);
     }
 
+    bool CodeEditorPanel::IsSupportedTextPath(const std::filesystem::path& path) noexcept
+    {
+        return IsTextExtension(path);
+    }
+
+    bool CodeEditorPanel::IsSupportedDocumentPath(const std::filesystem::path& path) noexcept
+    {
+        return IsSourceExtension(path) || IsTextExtension(path);
+    }
+
     bool CodeEditorPanel::OpenSource(std::filesystem::path path, std::string* error)
     {
         if (error)
@@ -479,10 +574,11 @@ namespace Mofai::Editor
         }
 
         const std::filesystem::path normalized = std::filesystem::absolute(path).lexically_normal();
-        if (!IsSourceExtension(normalized))
+        const bool isPlainText = IsTextExtension(normalized);
+        if (!IsSourceExtension(normalized) && !isPlainText)
         {
             if (error)
-                *error = "Only C/C++ source files can be opened in the code editor.";
+                *error = "Only C/C++ source files or .txt text files can be opened in the editor.";
             return false;
         }
 
@@ -500,8 +596,21 @@ namespace Mofai::Editor
         if (!ReadText(normalized, text, error))
             return false;
 
+        bool hasUtf8Bom = false;
+        std::string encodingError;
+        if (!IsValidUtf8Text(text, hasUtf8Bom, encodingError))
+        {
+            if (error)
+                *error = encodingError + " (" + normalized.string() + ")";
+            return false;
+        }
+
         SourceDocument document;
         document.Path = normalized;
+        document.PlainText = isPlainText;
+        document.HasUtf8Bom = hasUtf8Bom;
+        if (hasUtf8Bom)
+            text.erase(0, 3);
         document.Text = text;
         document.DiskText = std::move(text);
         document.Unsaved = false;
@@ -563,7 +672,11 @@ namespace Mofai::Editor
             return false;
         }
         it->second.Text.assign(it->second.EditBuffer.data());
-        if (!WriteText(it->second.Path, it->second.Text, error))
+        std::string contentToSave;
+        if (it->second.HasUtf8Bom)
+            contentToSave.append("\xEF\xBB\xBF", 3);
+        contentToSave.append(it->second.Text);
+        if (!WriteText(it->second.Path, contentToSave, error))
             return false;
         it->second.DiskText = it->second.Text;
         it->second.Unsaved = false;
@@ -697,6 +810,17 @@ namespace Mofai::Editor
         std::string text;
         if (!ReadText(it->second.Path, text, error))
             return false;
+        bool hasUtf8Bom = false;
+        std::string encodingError;
+        if (!IsValidUtf8Text(text, hasUtf8Bom, encodingError))
+        {
+            if (error)
+                *error = encodingError + " (" + it->second.Path.string() + ")";
+            return false;
+        }
+        if (hasUtf8Bom)
+            text.erase(0, 3);
+        it->second.HasUtf8Bom = hasUtf8Bom;
         it->second.DiskText = text;
         it->second.Text = std::move(text);
         SyncBufferFromText(it->second);
@@ -782,6 +906,8 @@ namespace Mofai::Editor
         {
             m_ActiveKey = key;
             m_ActiveDocumentPath = document.Path;
+            if (context.Owner)
+                context.Owner->SetFocusedPanel(FocusedEditorPanel::CodeEditor);
         }
 
         if (!open)
@@ -848,22 +974,25 @@ namespace Mofai::Editor
             document.PendingGotoLine = std::max(1, document.GoToLineInput);
             document.PendingGotoColumn = 1;
         }
-        ImGui::SameLine();
-        const auto symbols = ExtractSymbols(document.Text);
-        ImGui::SetNextItemWidth(200.0f);
-        if (ImGui::BeginCombo("##Symbols", "Symbols..."))
+        if (!document.PlainText)
         {
-            for (const CodeSymbol& sym : symbols)
+            ImGui::SameLine();
+            const auto symbols = ExtractSymbols(document.Text);
+            ImGui::SetNextItemWidth(200.0f);
+            if (ImGui::BeginCombo("##Symbols", "Symbols..."))
             {
-                const std::string label = "L" + std::to_string(sym.Line) + ": " + sym.Display;
-                if (ImGui::Selectable(label.c_str()))
+                for (const CodeSymbol& sym : symbols)
                 {
-                    document.PendingGotoLine = sym.Line;
-                    document.PendingGotoColumn = 1;
-                    document.GoToLineInput = sym.Line;
+                    const std::string label = "L" + std::to_string(sym.Line) + ": " + sym.Display;
+                    if (ImGui::Selectable(label.c_str()))
+                    {
+                        document.PendingGotoLine = sym.Line;
+                        document.PendingGotoColumn = 1;
+                        document.GoToLineInput = sym.Line;
+                    }
                 }
+                ImGui::EndCombo();
             }
-            ImGui::EndCombo();
         }
         ImGui::SameLine();
         ImGui::TextDisabled("%s", document.Path.string().c_str());
@@ -1098,7 +1227,18 @@ namespace Mofai::Editor
                     numColor,
                     lineNumText.c_str());
 
-                RenderHighlightedCppLine(drawList, ImVec2(textStartX, y), lineView, inBlockComment);
+                if (document.PlainText)
+                {
+                    drawList->AddText(
+                        ImVec2(textStartX, y),
+                        IM_COL32(226, 229, 235, 255),
+                        lineView.data(),
+                        lineView.data() + lineView.size());
+                }
+                else
+                {
+                    RenderHighlightedCppLine(drawList, ImVec2(textStartX, y), lineView, inBlockComment);
+                }
 
                 if (editorFocused && currentLine == document.CursorLine)
                 {
@@ -1158,10 +1298,12 @@ namespace Mofai::Editor
 
         // Status bar
         ImGui::TextDisabled(
-            "Ln %d, Col %d  |  %d lines  |  %s",
+            "Ln %d, Col %d  |  %d lines  |  %s  |  %s  |  %s",
             document.CursorLine,
             document.CursorColumn,
             totalLines,
+            document.PlainText ? "Plain Text" : "C++",
+            document.HasUtf8Bom ? "UTF-8 BOM" : "UTF-8",
             document.Unsaved ? "Modified" : "Saved");
 
         ImGui::End();
@@ -1180,9 +1322,11 @@ namespace Mofai::Editor
             ApplyPanelRedock(*this);
             if (ImGui::Begin(GetName(), &open))
             {
+                if (context.Owner && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
+                    context.Owner->SetFocusedPanel(FocusedEditorPanel::CodeEditor);
                 if (m_DefaultDockId == 0)
                     m_DefaultDockId = ImGui::GetWindowDockID();
-                ImGui::TextDisabled("Double-click a .cpp or .h file in the Content Browser to open it.");
+                ImGui::TextDisabled("Double-click a .cpp, .h, or .txt file in the Content Browser to open it.");
             }
             ImGui::End();
             SetOpen(open);

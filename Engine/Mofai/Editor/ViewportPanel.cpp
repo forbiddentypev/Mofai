@@ -285,11 +285,28 @@ namespace Mofai::Editor
             InteractionItemName,
             ImVec2(m_ImageSize.Width, m_ImageSize.Height),
             InteractionButtonFlags);
+        if (context.Owner && ImGui::BeginDragDropTarget())
+        {
+            if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("MOFAI_ASSET_SCENE"))
+            {
+                if (payload->Data && payload->DataSize > 1)
+                {
+                    const std::string relative(static_cast<const char*>(payload->Data));
+                    std::string error;
+                    if (!context.Owner->InstantiateScene(relative, {}, nullptr, &error) &&
+                        context.ConsoleMessages && !error.empty())
+                        context.ConsoleMessages->push_back("Instance scene failed: " + error);
+                }
+            }
+            ImGui::EndDragDropTarget();
+        }
         m_InteractionItemId = ImGui::GetItemID();
         const bool viewportItemHovered = ImGui::IsItemHovered();
         const bool viewportItemActive = ImGui::IsItemActive();
 
         const bool windowFocused = ImGui::IsWindowFocused();
+        if (context.Owner && windowFocused)
+            context.Owner->SetFocusedPanel(FocusedEditorPanel::Viewport);
         const bool focusLost = io.AppFocusLost;
         const bool textInputOwned = io.WantTextInput;
         const bool popupOpen = ImGui::IsPopupOpen(

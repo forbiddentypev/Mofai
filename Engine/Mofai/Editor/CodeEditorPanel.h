@@ -18,6 +18,8 @@ namespace Mofai::Editor
         std::vector<char> EditBuffer;
         std::string DiskText;
         bool Unsaved = false;
+        bool PlainText = false;
+        bool HasUtf8Bom = false;
         std::string Warning;
         std::string ExternalWarning;
         bool CloseConfirmPending = false;
@@ -39,6 +41,8 @@ namespace Mofai::Editor
         CodeEditorPanel();
 
         [[nodiscard]] static bool IsSupportedSourcePath(const std::filesystem::path& path) noexcept;
+        [[nodiscard]] static bool IsSupportedTextPath(const std::filesystem::path& path) noexcept;
+        [[nodiscard]] static bool IsSupportedDocumentPath(const std::filesystem::path& path) noexcept;
         [[nodiscard]] bool OpenSource(std::filesystem::path path, std::string* error = nullptr);
         [[nodiscard]] bool OpenAtLocation(
             std::filesystem::path path,

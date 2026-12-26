@@ -1,6 +1,8 @@
 #include "Scene.h"
 
 #include "CameraUtils.h"
+#include "ComponentRegistry.h"
+#include <Scripting/Script.h>
 
 #include <cmath>
 #include <cstdint>
@@ -83,51 +85,101 @@ namespace Mofai
             if (warnings)
                 warnings->push_back(std::move(message));
         }
+    }
 
-        // Registers the scene-owned camera component once. Runtime systems register their own components.
-        void RegisterBuiltInComponentSerializers()
-        {
-            static std::once_flag once;
-            std::call_once(once, [] {
-                RegisterComponentSerializer(MakeComponentSerializer<CameraComponent>(
-                    "Camera",
-                    1,
-                    [](const CameraComponent& camera, ComponentWriter& writer, std::string&) {
-                        writer.Bool("orthographic", camera.Orthographic);
-                        writer.Bool("primary", camera.Primary);
-                        writer.Float("verticalFov", camera.VerticalFovDegrees);
-                        writer.Float("orthographicHeight", camera.OrthographicHeight);
-                        writer.Float("nearPlane", camera.NearPlane);
-                        writer.Float("farPlane", camera.FarPlane);
-                        return true;
-                    },
-                    [](CameraComponent& camera, const ComponentReader& reader, std::string& error) {
-                        if (!reader.Bool("orthographic", camera.Orthographic) ||
-                            !reader.Bool("primary", camera.Primary) ||
-                            !reader.Float("verticalFov", camera.VerticalFovDegrees) ||
-                            !reader.Float("orthographicHeight", camera.OrthographicHeight) ||
-                            !reader.Float("nearPlane", camera.NearPlane) ||
-                            !reader.Float("farPlane", camera.FarPlane))
-                        {
-                            error = "Camera component is missing or has invalid fields.";
-                            return false;
-                        }
-                        if (!reader.Finish(error))
-                            return false;
-                        if (!std::isfinite(camera.VerticalFovDegrees) ||
-                            !std::isfinite(camera.OrthographicHeight) ||
-                            !std::isfinite(camera.NearPlane) || !std::isfinite(camera.FarPlane) ||
-                            camera.VerticalFovDegrees <= 0.0f || camera.VerticalFovDegrees >= 180.0f ||
-                            camera.OrthographicHeight <= 0.0f || camera.NearPlane <= 0.0f ||
-                            camera.FarPlane <= camera.NearPlane)
-                        {
-                            error = "Camera component contains invalid projection values.";
-                            return false;
-                        }
-                        return true;
-                    }));
+    // Registers the scene-owned components once. Runtime systems register their own components.
+    void RegisterSceneComponentSerializers()
+    {
+        static std::once_flag once;
+        std::call_once(once, [] {
+            RegisterComponentSerializer(MakeComponentSerializer<CameraComponent>(
+                "Camera",
+                1,
+                [](const CameraComponent& camera, ComponentWriter& writer, std::string&) {
+                    writer.Bool("orthographic", camera.Orthographic);
+                    writer.Bool("primary", camera.Primary);
+                    writer.Float("verticalFov", camera.VerticalFovDegrees);
+                    writer.Float("orthographicHeight", camera.OrthographicHeight);
+                    writer.Float("nearPlane", camera.NearPlane);
+                    writer.Float("farPlane", camera.FarPlane);
+                    return true;
+                },
+                [](CameraComponent& camera, const ComponentReader& reader, std::string& error) {
+                    if (!reader.Bool("orthographic", camera.Orthographic) ||
+                        !reader.Bool("primary", camera.Primary) ||
+                        !reader.Float("verticalFov", camera.VerticalFovDegrees) ||
+                        !reader.Float("orthographicHeight", camera.OrthographicHeight) ||
+                        !reader.Float("nearPlane", camera.NearPlane) ||
+                        !reader.Float("farPlane", camera.FarPlane))
+                    {
+                        error = "Camera component is missing or has invalid fields.";
+                        return false;
+                    }
+                    if (!reader.Finish(error))
+                        return false;
+                    if (!std::isfinite(camera.VerticalFovDegrees) ||
+                        !std::isfinite(camera.OrthographicHeight) ||
+                        !std::isfinite(camera.NearPlane) || !std::isfinite(camera.FarPlane) ||
+                        camera.VerticalFovDegrees <= 0.0f || camera.VerticalFovDegrees >= 180.0f ||
+                        camera.OrthographicHeight <= 0.0f || camera.NearPlane <= 0.0f ||
+                        camera.FarPlane <= camera.NearPlane)
+                    {
+                        error = "Camera component contains invalid projection values.";
+                        return false;
+                    }
+                    return true;
+                }));
+            RegisterComponentSerializer(MakeComponentSerializer<SceneInstanceComponent>(
+                "SceneInstance",
+                1,
+                [](const SceneInstanceComponent& instance, ComponentWriter& writer, std::string&) {
+                    writer.String("sourceScene", instance.SourceScene);
+                    writer.String("instanceId", instance.InstanceId);
+                    writer.Bool("autoRefresh", instance.AutoRefresh);
+                    writer.Bool("wrapperRoot", instance.WrapperRoot);
+                    return true;
+                },
+                [](SceneInstanceComponent& instance, const ComponentReader& reader, std::string& error) {
+                    if (!reader.String("sourceScene", instance.SourceScene) ||
+                        !reader.String("instanceId", instance.InstanceId) ||
+                        !reader.Bool("autoRefresh", instance.AutoRefresh))
+                    {
+                        error = "SceneInstance component is missing or has invalid fields.";
+                        return false;
+                    }
+                    if (reader.Has("wrapperRoot") && !reader.Bool("wrapperRoot", instance.WrapperRoot))
+                    {
+                        error = "SceneInstance component has an invalid wrapperRoot field.";
+                        return false;
+                    }
+                    if (!reader.Finish(error))
+                        return false;
+                    if (instance.SourceScene.empty())
+                    {
+                        error = "SceneInstance component has an empty source scene.";
+                        return false;
+                    }
+                    return true;
+                }));
+            RegisterComponentDescriptor(ComponentDescriptor{
+                .Name = "Camera",
+                .Category = "General",
+                .Order = 10,
+                .CanAdd = [](const Registry& registry, Entity entity) {
+                    return registry.IsAlive(entity) && !registry.Has<CameraComponent>(entity);
+                },
+                .Add = [](Registry& registry, Entity entity) {
+                    CameraComponent camera;
+                    bool hasPrimary = false;
+                    registry.Each<CameraComponent>([&hasPrimary](Entity, const CameraComponent& existing) {
+                        if (existing.Primary)
+                            hasPrimary = true;
+                    });
+                    camera.Primary = !hasPrimary;
+                    registry.Emplace<CameraComponent>(entity, camera);
+                },
             });
-        }
+        });
     }
 
     bool Scene::SaveToFile(const std::filesystem::path& file, std::string* error) const
@@ -214,7 +266,8 @@ namespace Mofai
 
     bool Scene::Save(std::ostream& output, std::string* error) const
     {
-        RegisterBuiltInComponentSerializers();
+        RegisterSceneComponentSerializers();
+        RegisterScriptComponentSerializers();
 
         std::vector<Entity> entities;
         m_Registry.Each<Hierarchy>([&entities](Entity entity, const Hierarchy&) {
@@ -317,7 +370,8 @@ namespace Mofai
 
     bool Scene::Load(std::istream& input, std::string* error, std::vector<std::string>* warnings)
     {
-        RegisterBuiltInComponentSerializers();
+        RegisterSceneComponentSerializers();
+        RegisterScriptComponentSerializers();
         const auto setError = [error](const std::string& message) {
             if (error) *error = message;
         };

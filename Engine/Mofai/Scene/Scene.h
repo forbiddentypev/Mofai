@@ -17,6 +17,9 @@
 
 namespace Mofai
 {
+    // Registers scene-owned component serializers and descriptors (Camera, SceneInstance).
+    void RegisterSceneComponentSerializers();
+
     class Scene
     {
     public:

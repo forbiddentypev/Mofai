@@ -154,6 +154,7 @@ namespace Mofai
         if (extension == ".cpp" || extension == ".cxx" || extension == ".cc" ||
             extension == ".c" || extension == ".h" || extension == ".hpp" ||
             extension == ".hh" || extension == ".inl") return AssetType::Script;
+        if (extension == ".txt") return AssetType::Text;
         if (extension == ".actionmap") return AssetType::ActionMap;
         return AssetType::Unknown;
     }

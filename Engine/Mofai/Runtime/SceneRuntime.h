@@ -7,6 +7,7 @@
 #include <Renderer/Renderer.h>
 #include <Resources/Resources.h>
 #include <Scene/Scene.h>
+#include <Scripting/Script.h>
 
 #include <filesystem>
 #include <memory>
@@ -20,6 +21,7 @@ namespace Mofai
         bool Audio = true;
         bool RequireAudio = false;
         bool UI = false;
+        bool Scripts = true;
     };
 
     // Owns runtime bindings and services for a borrowed scene and renderer.
@@ -53,6 +55,8 @@ namespace Mofai
         [[nodiscard]] ParticleSystem& GetParticles() noexcept;
         [[nodiscard]] NavigationGrid& GetNavigation() noexcept;
         [[nodiscard]] ResourceManager& GetResources() noexcept;
+        [[nodiscard]] ScriptRuntime& GetScripts() noexcept;
+        [[nodiscard]] const ScriptRuntime& GetScripts() const noexcept;
     private:
         bool SyncRenderables(std::string& error);
         void ClearBindings() noexcept;

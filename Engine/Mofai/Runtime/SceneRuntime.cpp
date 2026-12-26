@@ -7,6 +7,7 @@
 #include <Input/Input.h>
 #include <Assets/ActionMapAsset.h>
 #include <Scene/CameraUtils.h>
+#include <Scene/ComponentRegistry.h>
 
 #include <glm/gtc/matrix_inverse.hpp>
 #include <map>
@@ -35,6 +36,8 @@ namespace Mofai
                         r.Int("mesh", c.MeshIndex) && r.Bool("skinned", c.Skinned) &&
                         r.Bool("visible", c.Visible) && r.Bool("shadows", c.CastShadows) && r.Finish(e);
                 }));
+            RegisterSceneComponentSerializers();
+            RegisterScriptComponentSerializers();
             RegisterComponentSerializer(MakeComponentSerializer<AnimatorComponent>("Animator", 1,
                 [](const auto& c, ComponentWriter& w, std::string&) {
                     w.AssetId("model", c.Model); w.String("clip", c.ClipName); w.Float("time", c.Time);
@@ -45,6 +48,22 @@ namespace Mofai
                         r.Float("time", c.Time) && r.Float("speed", c.Speed) &&
                         r.Bool("loop", c.Loop) && r.Bool("playing", c.Playing) && r.Finish(e);
                 }));
+            RegisterComponentDescriptor(ComponentDescriptor{
+                .Name = "Animator",
+                .Category = "Animation",
+                .Order = 10,
+                .CanAdd = [](const Registry& registry, Entity entity) {
+                    return registry.IsAlive(entity) &&
+                        registry.Has<RenderableComponent>(entity) &&
+                        !registry.Has<AnimatorComponent>(entity);
+                },
+                .Add = [](Registry& registry, Entity entity) {
+                    AnimatorComponent animator;
+                    if (registry.Has<RenderableComponent>(entity))
+                        animator.Model = registry.Get<RenderableComponent>(entity).Model;
+                    registry.Emplace<AnimatorComponent>(entity, std::move(animator));
+                },
+            });
             PhysicsWorld::RegisterSerializers();
             AudioSystem::RegisterSerializers();
             ParticleSystem::RegisterSerializers();
@@ -101,6 +120,8 @@ namespace Mofai
         ActionMapRuntime ActionMaps;
         std::unique_ptr<CharacterController> Character;
         std::map<AssetId, ResourceHandle> ColliderModels;
+        ScriptRuntime Scripts;
+        bool Paused = false;
         bool AudioReady = false;
         bool WarnedMissingPrimaryCamera = false;
     };
@@ -151,6 +172,8 @@ namespace Mofai
     ParticleSystem& SceneRuntime::GetParticles() noexcept { return m_Impl->Particles; }
     NavigationGrid& SceneRuntime::GetNavigation() noexcept { return m_Impl->Navigation; }
     ResourceManager& SceneRuntime::GetResources() noexcept { return m_Impl->Resources; }
+    ScriptRuntime& SceneRuntime::GetScripts() noexcept { return m_Impl->Scripts; }
+    const ScriptRuntime& SceneRuntime::GetScripts() const noexcept { return m_Impl->Scripts; }
 
     bool SceneRuntime::Initialize(Scene& scene, Renderer& renderer, AssetRegistry& assets,
         const std::filesystem::path& root, RuntimeOptions options, std::string* error)
@@ -221,6 +244,13 @@ namespace Mofai
         }
         message.clear();
         if (!SyncRenderables(message)) { Shutdown(); if (error) *error = message; return false; }
+        s.Paused = false;
+        s.Scripts.ClearErrors();
+        if (options.Scripts)
+        {
+            s.Scripts.Sync(*s.ScenePtr, this);
+            s.Scripts.StartPending();
+        }
         if (error) error->clear();
         return true;
     }
@@ -229,6 +259,7 @@ namespace Mofai
     {
         auto& s = *m_Impl;
         if (!s.ScenePtr) return;
+        s.Scripts.Shutdown();
         s.Audio.Shutdown(); s.AudioReady = false;
         s.ActionMaps.ClearMaps();
         s.Character.reset();
@@ -247,15 +278,23 @@ namespace Mofai
     bool SceneRuntime::StepFixed(float seconds, std::string* error)
     {
         if (!m_Impl->ScenePtr) { if (error) *error = "Scene runtime is not initialized."; return false; }
+        if (m_Impl->Options.Scripts && !m_Impl->Paused)
+            m_Impl->Scripts.FixedUpdate(*m_Impl->ScenePtr, this, seconds);
         return m_Impl->Physics.Step(*m_Impl->ScenePtr, seconds, error);
     }
 
-    void SceneRuntime::SetPaused(bool paused) { m_Impl->Audio.SetPaused(paused); }
+    void SceneRuntime::SetPaused(bool paused)
+    {
+        m_Impl->Paused = paused;
+        m_Impl->Audio.SetPaused(paused);
+    }
 
     bool SceneRuntime::Update(float seconds, std::string* error)
     {
         auto& s = *m_Impl;
         if (!s.ScenePtr) { if (error) *error = "Scene runtime is not initialized."; return false; }
+        if (s.Options.Scripts && !s.Paused)
+            s.Scripts.Update(*s.ScenePtr, this, seconds);
         std::string message;
         if (!SyncRenderables(message)) { if (error) *error = message; return false; }
         s.Animation.Update(*s.ScenePtr, seconds);

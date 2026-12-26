@@ -23,6 +23,7 @@ namespace Mofai
         Audio,
         Font,
         Script,
+        Text,
         ActionMap
     };
 
@@ -39,6 +40,7 @@ namespace Mofai
             case AssetType::Audio: return "audio";
             case AssetType::Font: return "font";
             case AssetType::Script: return "script";
+            case AssetType::Text: return "text";
             case AssetType::ActionMap: return "actionmap";
         }
         return "unknown";
@@ -56,6 +58,7 @@ namespace Mofai
                  AssetType::Audio,
                  AssetType::Font,
                  AssetType::Script,
+                 AssetType::Text,
                  AssetType::ActionMap
              })
         {

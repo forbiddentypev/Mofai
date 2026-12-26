@@ -1,5 +1,9 @@
 #include "AudioSystem.h"
 
+#include <Scene/ComponentRegistry.h>
+
+#include <mutex>
+
 #include <AL/al.h>
 #include <AL/alc.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -187,21 +191,46 @@ namespace Mofai
 
     void AudioSystem::RegisterSerializers()
     {
-        RegisterComponentSerializer(MakeComponentSerializer<AudioSourceComponent>("AudioSource", 1,
-            [](const auto& c, ComponentWriter& w, std::string&) {
-                w.AssetId("clip", c.Clip); w.Float("volume", c.Volume); w.Float("pitch", c.Pitch);
-                w.Bool("loop", c.Loop); w.Bool("spatial", c.Spatial); w.Float("reference", c.ReferenceDistance);
-                w.Float("maximum", c.MaxDistance); w.Float("rolloff", c.Rolloff); return true;
-            },
-            [](auto& c, const ComponentReader& r, std::string& error) {
-                if (!r.AssetId("clip", c.Clip) || !r.Float("volume", c.Volume) || !r.Float("pitch", c.Pitch) ||
-                    !r.Bool("loop", c.Loop) || !r.Bool("spatial", c.Spatial) || !r.Float("reference", c.ReferenceDistance) ||
-                    !r.Float("maximum", c.MaxDistance) || !r.Float("rolloff", c.Rolloff) || !r.Finish(error) || !Valid(c))
-                { if (error.empty()) error = "Invalid audio source."; return false; }
-                return true;
-            }));
-        RegisterComponentSerializer(MakeComponentSerializer<AudioListenerComponent>("AudioListener", 1,
-            [](const auto& c, ComponentWriter& w, std::string&) { w.Bool("primary", c.Primary); return true; },
-            [](auto& c, const ComponentReader& r, std::string& error) { return r.Bool("primary", c.Primary) && r.Finish(error); }));
+        static std::once_flag once;
+        std::call_once(once, [] {
+            RegisterComponentSerializer(MakeComponentSerializer<AudioSourceComponent>("AudioSource", 1,
+                [](const auto& c, ComponentWriter& w, std::string&) {
+                    w.AssetId("clip", c.Clip); w.Float("volume", c.Volume); w.Float("pitch", c.Pitch);
+                    w.Bool("loop", c.Loop); w.Bool("spatial", c.Spatial); w.Float("reference", c.ReferenceDistance);
+                    w.Float("maximum", c.MaxDistance); w.Float("rolloff", c.Rolloff); return true;
+                },
+                [](auto& c, const ComponentReader& r, std::string& error) {
+                    if (!r.AssetId("clip", c.Clip) || !r.Float("volume", c.Volume) || !r.Float("pitch", c.Pitch) ||
+                        !r.Bool("loop", c.Loop) || !r.Bool("spatial", c.Spatial) || !r.Float("reference", c.ReferenceDistance) ||
+                        !r.Float("maximum", c.MaxDistance) || !r.Float("rolloff", c.Rolloff) || !r.Finish(error) || !Valid(c))
+                    { if (error.empty()) error = "Invalid audio source."; return false; }
+                    return true;
+                }));
+            RegisterComponentSerializer(MakeComponentSerializer<AudioListenerComponent>("AudioListener", 1,
+                [](const auto& c, ComponentWriter& w, std::string&) { w.Bool("primary", c.Primary); return true; },
+                [](auto& c, const ComponentReader& r, std::string& error) { return r.Bool("primary", c.Primary) && r.Finish(error); }));
+            RegisterComponentDescriptor(ComponentDescriptor{
+                .Name = "Audio Source",
+                .Category = "Audio",
+                .Order = 10,
+                .CanAdd = [](const Registry& registry, Entity entity) {
+                    return registry.IsAlive(entity) && !registry.Has<AudioSourceComponent>(entity);
+                },
+                .Add = [](Registry& registry, Entity entity) {
+                    registry.Emplace<AudioSourceComponent>(entity);
+                },
+            });
+            RegisterComponentDescriptor(ComponentDescriptor{
+                .Name = "Audio Listener",
+                .Category = "Audio",
+                .Order = 20,
+                .CanAdd = [](const Registry& registry, Entity entity) {
+                    return registry.IsAlive(entity) && !registry.Has<AudioListenerComponent>(entity);
+                },
+                .Add = [](Registry& registry, Entity entity) {
+                    registry.Emplace<AudioListenerComponent>(entity);
+                },
+            });
+        });
     }
 }

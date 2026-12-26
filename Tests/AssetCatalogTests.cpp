@@ -43,7 +43,7 @@ TEST_CASE("Asset catalog scans files in deterministic order and classifies commo
     REQUIRE(catalog.GetAssets()[2].RelativePath.generic_string() == "scripts/GameMode.cpp");
     REQUIRE(catalog.GetAssets()[3].RelativePath.generic_string() == "textures/brick.PNG");
     REQUIRE(catalog.GetAssets()[0].Type == Mofai::AssetType::Material);
-    REQUIRE(catalog.GetAssets()[1].Type == Mofai::AssetType::Unknown);
+    REQUIRE(catalog.GetAssets()[1].Type == Mofai::AssetType::Text);
     REQUIRE(catalog.GetAssets()[2].Type == Mofai::AssetType::Script);
     REQUIRE(catalog.GetAssets()[3].Type == Mofai::AssetType::Texture);
     REQUIRE(catalog.GetAssets()[3].Size == 7);

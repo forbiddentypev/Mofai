@@ -4,6 +4,7 @@
 #include <Runtime/RuntimeComponents.h>
 #include <Input/Input.h>
 #include <Scene/CameraUtils.h>
+#include <Scene/SceneInstancing.h>
 #include <Project/ProjectLayout.h>
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -225,7 +226,7 @@ namespace Mofai::Editor
                 auto preview = std::make_unique<SceneRuntime>();
                 std::string error;
                 if (preview->Initialize(*m_EditScene, *m_ActiveRenderer, *GetAssetRegistry(), GetProjectRoot(),
-                        {.Audio = false}, &error))
+                        {.Audio = false, .Scripts = false}, &error))
                 {
                     m_EditRuntime = std::move(preview);
                     m_PreviewErrorReported = false;
@@ -292,6 +293,20 @@ namespace Mofai::Editor
         m_Selection = {};
         m_SelectedEntities.clear();
         m_SceneFile = resolvedFile;
+        // Automatically pull updates for scene instances marked AutoRefresh.
+        {
+            std::size_t refreshed = 0;
+            std::vector<std::string> refreshWarnings;
+            std::string refreshError;
+            (void)Mofai::RefreshSceneInstances(
+                *m_EditScene, GetProjectRoot(), false, refreshed, &refreshWarnings, &refreshError);
+            for (const std::string& warning : refreshWarnings)
+                AddConsoleMessage(warning);
+            if (!refreshError.empty())
+                AddConsoleMessage("Scene instance refresh warning: " + refreshError);
+            if (refreshed > 0)
+                AddConsoleMessage("Refreshed " + std::to_string(refreshed) + " scene instance(s).");
+        }
         ClearUndoHistory();
         SyncHistoryBaseline();
         return true;
@@ -1120,41 +1135,442 @@ namespace Mofai::Editor
 
     Entity Editor::DuplicateEntitySubtree(Scene& scene, Entity source, Entity parent)
     {
-        auto& registry = scene.GetRegistry();
-        if (!registry.IsAlive(source))
-            return {};
-        const std::string sourceName(scene.GetName(source));
-        Entity copy = sourceName.empty()
-            ? scene.CreateEntity()
-            : scene.CreateEntity(sourceName + " Copy");
-        if (registry.Has<Transform>(source))
-            registry.Get<Transform>(copy) = registry.Get<Transform>(source);
-        if (parent)
-            (void)scene.SetParent(copy, parent);
+        RegisterRuntimeComponents();
+        return Mofai::CopyEntitySubtree(scene, source, scene, parent, true, true, " Copy", true);
+    }
+
+    bool Editor::CopySelectedEntities(std::string* error)
+    {
+        if (error)
+            error->clear();
+        if (!m_EditScene || m_PlayState != PlayState::Editing)
+        {
+            if (error)
+                *error = "Entities can only be copied in Edit Mode.";
+            return false;
+        }
+        NormalizeSelection();
+        if (m_SelectedEntities.empty())
+        {
+            if (error)
+                *error = "Select at least one entity to copy.";
+            return false;
+        }
+
+        std::vector<Entity> roots;
+        for (const Entity entity : m_SelectedEntities)
+        {
+            if (!IsDescendantOfAnySelected(entity))
+                roots.push_back(entity);
+        }
+        if (roots.empty())
+            roots = m_SelectedEntities;
 
         RegisterRuntimeComponents();
-        for (const ComponentSerializer* serializer : GetComponentSerializers())
+        Scene clipboardScene;
+        for (const Entity root : roots)
+            (void)Mofai::CopyEntitySubtree(*m_EditScene, root, clipboardScene, {}, false, false);
+
+        std::ostringstream stream;
+        if (!clipboardScene.Save(stream, error))
+            return false;
+        m_ClipboardEntities = stream.str();
+        m_ClipboardAssetId = {};
+        m_ClipboardAssetRelativePath.clear();
+        m_ClipboardKind = ClipboardContentKind::Entities;
+        return true;
+    }
+
+    bool Editor::PasteEntities(Entity parent, std::string* error)
+    {
+        if (error)
+            error->clear();
+        if (m_PlayState != PlayState::Editing || !m_EditScene || m_ActiveScene != m_EditScene)
         {
-            ComponentWriter writer;
-            std::string componentError;
-            if (!serializer->Save(registry, source, writer, componentError))
-                continue;
-            ComponentReader reader;
-            if (!reader.Parse(writer.GetPayload(), componentError) ||
-                !serializer->Load(registry, copy, reader, componentError) ||
-                !reader.Finish(componentError))
+            if (error)
+                *error = "Entities can only be pasted in Edit Mode.";
+            return false;
+        }
+        if (!HasClipboardEntities())
+        {
+            if (error)
+                *error = "No copied entities in clipboard.";
+            return false;
+        }
+        if (parent && !m_EditScene->GetRegistry().IsAlive(parent))
+        {
+            if (error)
+                *error = "Destination parent entity is invalid.";
+            return false;
+        }
+
+        RegisterRuntimeComponents();
+        Scene clipboardScene;
+        std::istringstream stream(m_ClipboardEntities);
+        if (!clipboardScene.Load(stream, error))
+            return false;
+
+        std::vector<Entity> roots;
+        for (const Entity entity : clipboardScene.GetEntities())
+        {
+            if (!clipboardScene.GetParent(entity))
+                roots.push_back(entity);
+        }
+        if (roots.empty())
+        {
+            if (error)
+                *error = "Clipboard scene contains no entities.";
+            return false;
+        }
+
+        BeginUndoTransaction();
+        std::vector<Entity> pasted;
+        for (const Entity root : roots)
+        {
+            const Entity copy = Mofai::CopyEntitySubtree(
+                clipboardScene, root, *m_EditScene, parent, true, true);
+            if (copy)
+                pasted.push_back(copy);
+        }
+        if (pasted.empty())
+        {
+            CancelUndoTransaction();
+            if (error)
+                *error = "Could not paste copied entities.";
+            return false;
+        }
+        (void)SetSelectedEntities(std::move(pasted));
+        CommitUndoTransaction("Paste Entities");
+        return true;
+    }
+
+    bool Editor::CopyAsset(const AssetId& assetId, std::string* error)
+    {
+        if (error)
+            error->clear();
+        AssetRegistry* registry = GetAssetRegistry();
+        if (!registry || !registry->IsInitialized())
+        {
+            if (error)
+                *error = "No active asset registry.";
+            return false;
+        }
+        const AssetRecord* record = registry->Find(assetId);
+        if (!record)
+        {
+            if (error)
+                *error = "Selected asset is not registered.";
+            return false;
+        }
+        m_ClipboardAssetId = record->Id;
+        m_ClipboardAssetRelativePath = record->RelativePath;
+        m_ClipboardEntities.clear();
+        m_ClipboardKind = ClipboardContentKind::Asset;
+        return true;
+    }
+
+    bool Editor::PasteAsset(
+        const std::filesystem::path& destinationFolder,
+        AssetId* outNewAssetId,
+        std::string* error)
+    {
+        if (error)
+            error->clear();
+        if (outNewAssetId)
+            *outNewAssetId = {};
+        AssetRegistry* registry = GetAssetRegistry();
+        if (!registry || !registry->IsInitialized())
+        {
+            if (error)
+                *error = "No active asset registry.";
+            return false;
+        }
+        if (!HasClipboardAsset())
+        {
+            if (error)
+                *error = "No copied asset in clipboard.";
+            return false;
+        }
+        const AssetRecord* source = registry->Find(m_ClipboardAssetId);
+        if (!source)
+        {
+            if (error)
+                *error = "Copied asset no longer exists in the registry.";
+            return false;
+        }
+
+        const std::filesystem::path root = registry->GetRoot();
+        const std::filesystem::path sourceAbsolute = root / source->RelativePath;
+        std::error_code fsError;
+        if (!std::filesystem::is_regular_file(sourceAbsolute, fsError) || fsError)
+        {
+            if (error)
+                *error = "Source asset file does not exist: " + sourceAbsolute.string();
+            return false;
+        }
+
+        std::filesystem::path normalizedFolder = destinationFolder.lexically_normal();
+        if (normalizedFolder == ".")
+            normalizedFolder.clear();
+        if (!normalizedFolder.empty() && !ValidateAssetRelativePath(normalizedFolder, error))
+            return false;
+
+        const std::filesystem::path destDir = normalizedFolder.empty() ? root : root / normalizedFolder;
+        if (!std::filesystem::exists(destDir, fsError))
+        {
+            std::filesystem::create_directories(destDir, fsError);
+            if (fsError)
             {
-                AddConsoleMessage("Could not copy component '" + serializer->Name + "': " + componentError);
+                if (error)
+                    *error = "Could not create destination folder: " + destDir.string();
+                return false;
             }
         }
-        if (registry.Has<CameraComponent>(copy))
+
+        const std::string stem = source->RelativePath.stem().string();
+        const std::string ext = source->RelativePath.extension().string();
+        std::filesystem::path candidateRelative;
+        std::filesystem::path candidateAbsolute;
+        for (int index = 1; index < 10000; ++index)
         {
-            // Duplicating a camera must never create a second Primary camera.
-            registry.Get<CameraComponent>(copy).Primary = false;
+            const std::string suffix = index == 1 ? "_Copy" : "_Copy" + std::to_string(index);
+            const std::string filename = stem + suffix + ext;
+            candidateRelative = normalizedFolder.empty()
+                ? std::filesystem::path(filename)
+                : normalizedFolder / filename;
+            candidateAbsolute = root / candidateRelative;
+            if (!std::filesystem::exists(candidateAbsolute, fsError))
+                break;
         }
-        for (const Entity child : scene.GetChildren(source))
-            (void)DuplicateEntitySubtree(scene, child, copy);
-        return copy;
+        if (std::filesystem::exists(candidateAbsolute, fsError))
+        {
+            if (error)
+                *error = "Could not find an unused filename for pasted asset.";
+            return false;
+        }
+
+        std::filesystem::copy_file(
+            sourceAbsolute, candidateAbsolute, std::filesystem::copy_options::none, fsError);
+        if (fsError)
+        {
+            if (error)
+                *error = "Could not copy asset file: " + fsError.message();
+            return false;
+        }
+
+        std::string scanError;
+        if (!registry->Scan(&scanError))
+        {
+            if (error)
+                *error = scanError;
+            return false;
+        }
+        if (const AssetRecord* created = registry->FindByPath(candidateRelative))
+        {
+            if (outNewAssetId)
+                *outNewAssetId = created->Id;
+        }
+        AddConsoleMessage("Pasted asset copy: " + candidateRelative.generic_string());
+        return true;
+    }
+
+    bool Editor::HandleCopyShortcut(std::string* error)
+    {
+        if (m_PlayState != PlayState::Editing || m_FocusedPanel == FocusedEditorPanel::CodeEditor)
+            return false;
+        if (m_FocusedPanel == FocusedEditorPanel::AssetsBrowser)
+        {
+            const AssetId selected = m_AssetsBrowserPanel.GetSelectedAsset();
+            if (!selected.IsValid())
+                return false;
+            return CopyAsset(selected, error);
+        }
+        if (m_FocusedPanel == FocusedEditorPanel::Hierarchy ||
+            m_FocusedPanel == FocusedEditorPanel::Viewport)
+            return CopySelectedEntities(error);
+        return false;
+    }
+
+    bool Editor::HandlePasteShortcut(std::string* error)
+    {
+        if (m_PlayState != PlayState::Editing || m_FocusedPanel == FocusedEditorPanel::CodeEditor)
+            return false;
+        if (m_FocusedPanel == FocusedEditorPanel::AssetsBrowser)
+            return PasteAsset(m_AssetsBrowserPanel.GetCurrentFolder(), nullptr, error);
+        if (m_FocusedPanel == FocusedEditorPanel::Hierarchy ||
+            m_FocusedPanel == FocusedEditorPanel::Viewport)
+            return PasteEntities({}, error);
+        return false;
+    }
+
+    bool Editor::InstantiateScene(
+        const std::filesystem::path& scenePath,
+        Entity parent,
+        Entity* outInstanceRoot,
+        std::string* error)
+    {
+        if (error)
+            error->clear();
+        if (outInstanceRoot)
+            *outInstanceRoot = {};
+        if (m_PlayState != PlayState::Editing || !m_EditScene || m_ActiveScene != m_EditScene)
+        {
+            if (error)
+                *error = "Scenes can only be instanced in Edit Mode.";
+            return false;
+        }
+
+        const std::filesystem::path root = GetProjectRoot();
+        std::filesystem::path absolutePath = scenePath;
+        std::string relativePath;
+        if (scenePath.is_relative())
+        {
+            relativePath = scenePath.lexically_normal().generic_string();
+            if (!root.empty())
+                absolutePath = root / scenePath;
+        }
+        else if (!root.empty())
+        {
+            std::error_code relError;
+            const auto rel = std::filesystem::relative(scenePath, root, relError);
+            if (!relError && !rel.empty() && ValidateAssetRelativePath(rel))
+                relativePath = rel.lexically_normal().generic_string();
+            else
+                relativePath = scenePath.lexically_normal().generic_string();
+        }
+        else
+        {
+            relativePath = scenePath.lexically_normal().generic_string();
+        }
+
+        // Prevent directly instancing the currently open scene file into itself.
+        if (!m_SceneFile.empty())
+        {
+            std::error_code eqError;
+            if (std::filesystem::equivalent(absolutePath, m_SceneFile, eqError) && !eqError)
+            {
+                if (error)
+                    *error = "Cannot instance scene '" + relativePath +
+                        "' into itself because it would create a recursive cycle.";
+                return false;
+            }
+        }
+
+        RegisterRuntimeComponents();
+        BeginUndoTransaction();
+        std::vector<Entity> createdRoots;
+        std::vector<std::string> warnings;
+        if (!Mofai::InstantiateSceneAsset(
+                *m_EditScene, absolutePath, relativePath, parent, createdRoots, error, true, &warnings))
+        {
+            CancelUndoTransaction();
+            return false;
+        }
+        for (const std::string& warning : warnings)
+            AddConsoleMessage(warning);
+        if (!createdRoots.empty())
+        {
+            if (outInstanceRoot)
+                *outInstanceRoot = createdRoots.front();
+            (void)SetSelectedEntities(createdRoots);
+        }
+        CommitUndoTransaction("Instance Scene");
+        AddConsoleMessage("Instanced scene: " + relativePath);
+        return true;
+    }
+
+    bool Editor::RefreshSceneInstance(Entity instanceRoot, std::string* error)
+    {
+        if (error)
+            error->clear();
+        if (m_PlayState != PlayState::Editing || !m_EditScene || m_ActiveScene != m_EditScene)
+        {
+            if (error)
+                *error = "Scene instances can only be refreshed in Edit Mode.";
+            return false;
+        }
+        RegisterRuntimeComponents();
+        BeginUndoTransaction();
+        std::vector<std::string> warnings;
+        if (!Mofai::RefreshSceneInstance(*m_EditScene, instanceRoot, GetProjectRoot(), &warnings, error))
+        {
+            CancelUndoTransaction();
+            return false;
+        }
+        for (const std::string& warning : warnings)
+            AddConsoleMessage(warning);
+        CommitUndoTransaction("Refresh Scene Instance");
+        AddConsoleMessage("Refreshed scene instance: " + std::string(m_EditScene->GetName(instanceRoot)));
+        return true;
+    }
+
+    bool Editor::RefreshAllSceneInstances(
+        bool forceAll,
+        std::size_t* outRefreshed,
+        std::string* error)
+    {
+        if (error)
+            error->clear();
+        if (outRefreshed)
+            *outRefreshed = 0;
+        if (m_PlayState != PlayState::Editing || !m_EditScene || m_ActiveScene != m_EditScene)
+        {
+            if (error)
+                *error = "Scene instances can only be refreshed in Edit Mode.";
+            return false;
+        }
+        RegisterRuntimeComponents();
+        std::size_t refreshed = 0;
+        std::vector<std::string> warnings;
+        BeginUndoTransaction();
+        const bool ok = Mofai::RefreshSceneInstances(
+            *m_EditScene, GetProjectRoot(), forceAll, refreshed, &warnings, error);
+        for (const std::string& warning : warnings)
+            AddConsoleMessage(warning);
+        if (ok && refreshed > 0)
+            CommitUndoTransaction("Refresh Scene Instances");
+        else
+            CancelUndoTransaction();
+        if (outRefreshed)
+            *outRefreshed = refreshed;
+        return ok;
+    }
+
+    bool Editor::UnpackSceneInstance(Entity instanceRoot, std::string* error)
+    {
+        if (error)
+            error->clear();
+        if (m_PlayState != PlayState::Editing || !m_EditScene || m_ActiveScene != m_EditScene)
+        {
+            if (error)
+                *error = "Scene instances can only be unpacked in Edit Mode.";
+            return false;
+        }
+        BeginUndoTransaction();
+        if (!Mofai::UnpackSceneInstance(*m_EditScene, instanceRoot))
+        {
+            CancelUndoTransaction();
+            if (error)
+                *error = "Entity is not a scene instance root.";
+            return false;
+        }
+        CommitUndoTransaction("Unpack Scene Instance");
+        return true;
+    }
+
+    bool Editor::OpenInstanceSourceScene(Entity instanceRoot, std::string* error)
+    {
+        if (error)
+            error->clear();
+        if (!m_EditScene || !instanceRoot || !m_EditScene->GetRegistry().IsAlive(instanceRoot) ||
+            !m_EditScene->GetRegistry().Has<SceneInstanceComponent>(instanceRoot))
+        {
+            if (error)
+                *error = "Entity is not a scene instance root.";
+            return false;
+        }
+        const std::string sourceScene = m_EditScene->GetRegistry().Get<SceneInstanceComponent>(instanceRoot).SourceScene;
+        return OpenScene(sourceScene, error);
     }
 
     bool Editor::DuplicateEntity(Entity entity, Entity& duplicate, std::string* error)
@@ -2199,6 +2615,7 @@ namespace Mofai::Editor
         }
         RenderSceneSaveDialog();
         if (m_PlayState == PlayState::Editing && m_ActiveScene && !ImGui::GetIO().WantTextInput &&
+            !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel) &&
             !m_ViewportController.IsInteracting())
         {
             std::string error;
@@ -2212,6 +2629,18 @@ namespace Mofai::Editor
             {
                 if (!Redo(&error))
                     AddConsoleMessage("Redo failed: " + error);
+            }
+            else if (m_FocusedPanel != FocusedEditorPanel::CodeEditor &&
+                ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_C))
+            {
+                if (!HandleCopyShortcut(&error) && !error.empty())
+                    AddConsoleMessage("Copy failed: " + error);
+            }
+            else if (m_FocusedPanel != FocusedEditorPanel::CodeEditor &&
+                ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_V))
+            {
+                if (!HandlePasteShortcut(&error) && !error.empty())
+                    AddConsoleMessage("Paste failed: " + error);
             }
             else if (!m_SelectedEntities.empty() &&
                 ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_D))
@@ -2390,10 +2819,10 @@ namespace Mofai::Editor
     {
         if (error)
             error->clear();
-        if (!CodeEditorPanel::IsSupportedSourcePath(path))
+        if (!CodeEditorPanel::IsSupportedDocumentPath(path))
         {
             if (error)
-                *error = "Only C/C++ source files can be opened in the code editor.";
+                *error = "Only C/C++ source files or .txt text files can be opened in the editor.";
             return false;
         }
         const bool created = !m_CodeEditorPanel;
@@ -2414,10 +2843,10 @@ namespace Mofai::Editor
     {
         if (error)
             error->clear();
-        if (!CodeEditorPanel::IsSupportedSourcePath(path))
+        if (!CodeEditorPanel::IsSupportedDocumentPath(path))
         {
             if (error)
-                *error = "Only C/C++ source files can be opened in the code editor.";
+                *error = "Only C/C++ source files or .txt text files can be opened in the editor.";
             return false;
         }
         const bool created = !m_CodeEditorPanel;

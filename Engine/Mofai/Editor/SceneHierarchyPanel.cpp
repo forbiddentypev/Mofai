@@ -210,6 +210,8 @@ namespace Mofai::Editor
             ImGui::End();
             return;
         }
+        if (context.Owner && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
+            context.Owner->SetFocusedPanel(FocusedEditorPanel::Hierarchy);
         if (!context.ActiveScene || !context.Selection)
         {
             ImGui::TextUnformatted("No active scene.");
@@ -283,10 +285,41 @@ namespace Mofai::Editor
         if (!anyDrawn)
             ImGui::TextDisabled(filterActive ? "No entities match the filter." : "Scene is empty.");
 
+        // Allow dropping a .scene asset from the Content Browser into empty Hierarchy space to instance at root.
+        if (context.Owner)
+        {
+            const ImVec2 dropAvail = ImGui::GetContentRegionAvail();
+            if (dropAvail.y > 8.0f)
+            {
+                ImGui::Dummy(ImVec2(std::max(dropAvail.x, 1.0f), std::max(dropAvail.y, 16.0f)));
+                if (ImGui::BeginDragDropTarget())
+                {
+                    if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("MOFAI_ASSET_SCENE"))
+                    {
+                        if (payload->Data && payload->DataSize > 1)
+                        {
+                            const std::string relative(static_cast<const char*>(payload->Data));
+                            std::string error;
+                            if (!context.Owner->InstantiateScene(relative, {}, nullptr, &error) &&
+                                context.ConsoleMessages && !error.empty())
+                                context.ConsoleMessages->push_back("Instance scene failed: " + error);
+                        }
+                    }
+                    ImGui::EndDragDropTarget();
+                }
+            }
+        }
+
         DrawRenamePopup(context);
         if (context.Owner && ImGui::BeginPopupContextWindow("##HierarchyCreateContext",
                 ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems))
         {
+            if (ImGui::MenuItem("Paste", "Ctrl+V", false, context.Owner->HasClipboardEntities()))
+            {
+                std::string error;
+                if (!context.Owner->PasteEntities({}, &error) && context.ConsoleMessages && !error.empty())
+                    context.ConsoleMessages->push_back("Paste failed: " + error);
+            }
             if (ImGui::BeginMenu("Create Entity"))
             {
                 if (ImGui::BeginMenu("Cameras"))
@@ -326,7 +359,10 @@ namespace Mofai::Editor
         if (filterActive && !MatchesFilter(scene, entity) && !HasMatchingDescendant(scene, entity))
             return;
 
-        const std::string label = GetEntityDisplayName(scene, entity);
+        const auto& registry = scene.GetRegistry();
+        const bool isSceneInstance = registry.Has<SceneInstanceComponent>(entity);
+        const std::string displayName = GetEntityDisplayName(scene, entity);
+        const std::string label = isSceneInstance ? displayName + " [Instance]" : displayName;
         ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow;
         if (leaf)
             flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
@@ -336,9 +372,25 @@ namespace Mofai::Editor
             flags |= ImGuiTreeNodeFlags_DefaultOpen;
 
         ImGui::PushID(static_cast<int>(entity.GetIndex()));
+        if (isSceneInstance)
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.72f, 0.35f, 1.0f));
         const bool open = ImGui::TreeNodeEx("##entity", flags, "%s", label.c_str());
+        if (isSceneInstance)
+            ImGui::PopStyleColor();
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s\nEntity %s", label.c_str(), GetEntityHandleLabel(entity).c_str());
+        {
+            if (isSceneInstance)
+            {
+                const auto& inst = registry.Get<SceneInstanceComponent>(entity);
+                ImGui::SetTooltip("%s\nScene Instance: %s\nAuto-Refresh: %s\nEntity %s",
+                    displayName.c_str(), inst.SourceScene.c_str(),
+                    inst.AutoRefresh ? "On" : "Off", GetEntityHandleLabel(entity).c_str());
+            }
+            else
+            {
+                ImGui::SetTooltip("%s\nEntity %s", displayName.c_str(), GetEntityHandleLabel(entity).c_str());
+            }
+        }
 
         const bool leftClicked = ImGui::IsItemClicked(ImGuiMouseButton_Left);
         const bool rightClicked = ImGui::IsItemClicked(ImGuiMouseButton_Right);
@@ -417,6 +469,20 @@ namespace Mofai::Editor
                         NotifyReparented(context);
                 }
             }
+            if (context.Owner)
+            {
+                if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("MOFAI_ASSET_SCENE"))
+                {
+                    if (payload->Data && payload->DataSize > 1)
+                    {
+                        const std::string relative(static_cast<const char*>(payload->Data));
+                        std::string error;
+                        if (!context.Owner->InstantiateScene(relative, entity, nullptr, &error) &&
+                            context.ConsoleMessages && !error.empty())
+                            context.ConsoleMessages->push_back("Instance scene failed: " + error);
+                    }
+                }
+            }
             ImGui::EndDragDropTarget();
         }
 
@@ -450,8 +516,46 @@ namespace Mofai::Editor
                 ImGui::EndMenu();
             }
             ImGui::Separator();
+            if (ImGui::MenuItem("Copy", "Ctrl+C", false, context.Owner != nullptr))
+            {
+                std::string error;
+                if (!context.Owner->CopySelectedEntities(&error) && context.ConsoleMessages && !error.empty())
+                    context.ConsoleMessages->push_back("Copy failed: " + error);
+            }
+            if (ImGui::MenuItem("Paste as Child", "Ctrl+V", false,
+                    context.Owner != nullptr && context.Owner->HasClipboardEntities()))
+            {
+                std::string error;
+                if (!context.Owner->PasteEntities(entity, &error) && context.ConsoleMessages && !error.empty())
+                    context.ConsoleMessages->push_back("Paste failed: " + error);
+            }
             if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, context.Owner != nullptr))
                 DuplicateSelectedByContext(context);
+            if (isSceneInstance && context.Owner)
+            {
+                ImGui::Separator();
+                if (ImGui::MenuItem("Open Source Scene"))
+                {
+                    std::string error;
+                    if (!context.Owner->OpenInstanceSourceScene(entity, &error) &&
+                        context.ConsoleMessages && !error.empty())
+                        context.ConsoleMessages->push_back("Open source scene failed: " + error);
+                }
+                if (ImGui::MenuItem("Refresh Instance"))
+                {
+                    std::string error;
+                    if (!context.Owner->RefreshSceneInstance(entity, &error) &&
+                        context.ConsoleMessages && !error.empty())
+                        context.ConsoleMessages->push_back("Refresh instance failed: " + error);
+                }
+                if (ImGui::MenuItem("Unpack Instance"))
+                {
+                    std::string error;
+                    if (!context.Owner->UnpackSceneInstance(entity, &error) &&
+                        context.ConsoleMessages && !error.empty())
+                        context.ConsoleMessages->push_back("Unpack instance failed: " + error);
+                }
+            }
             if (ImGui::MenuItem("Detach from Parent", nullptr, false, scene.GetParent(entity) != Entity{}))
             {
                 if (scene.Detach(entity))

@@ -2,6 +2,8 @@
 #include "PhysicsBackend.h"
 #include "CharacterController.h"
 
+#include <Scene/ComponentRegistry.h>
+
 #define GLM_ENABLE_EXPERIMENTAL
 #include <glm/gtx/matrix_decompose.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -10,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <mutex>
 #include <set>
 #include <utility>
 
@@ -509,71 +512,158 @@ namespace Mofai
 
     void PhysicsWorld::RegisterSerializers()
     {
-        RegisterComponentSerializer(MakeComponentSerializer<RigidBodyComponent>("RigidBody", 1,
-            [](const auto& b, ComponentWriter& w, std::string&) {
-                w.Int("shape", static_cast<int>(b.Shape)); w.Vector3("extents", b.HalfExtents);
-                w.Float("radius", b.Radius); w.Float("height", b.Height); w.Float("mass", b.Mass);
-                w.Float("friction", b.Friction); w.Int("group", b.Group); w.Int("mask", b.Mask);
-                w.Bool("kinematic", b.Kinematic);
-                w.Float("restitution", b.Restitution);
-                w.Float("linearDamping", b.LinearDamping);
-                w.Float("angularDamping", b.AngularDamping);
-                w.Vector3("linearFactor", b.LinearFactor);
-                w.Vector3("angularFactor", b.AngularFactor);
-                w.AssetId("mesh", b.MeshAsset);
-                w.Int("meshIndex", b.MeshIndex);
-                return true;
-            },
-            [](auto& b, const ComponentReader& r, std::string& error) {
-                int shape;
-                if (!r.Int("shape", shape) || shape < 0 || shape > 4 || !r.Vector3("extents", b.HalfExtents) ||
-                    !r.Float("radius", b.Radius) || !r.Float("height", b.Height) || !r.Float("mass", b.Mass) ||
-                    !r.Float("friction", b.Friction) || !r.Int("group", b.Group) || !r.Int("mask", b.Mask) ||
-                    !r.Bool("kinematic", b.Kinematic))
-                    return false;
-                // Fields appended after the original rigid body format are optional so
-                // scenes authored before they existed still load with sensible defaults.
-                if (r.Has("restitution") && !r.Float("restitution", b.Restitution)) return false;
-                if (r.Has("linearDamping") && !r.Float("linearDamping", b.LinearDamping)) return false;
-                if (r.Has("angularDamping") && !r.Float("angularDamping", b.AngularDamping)) return false;
-                if (r.Has("linearFactor") && !r.Vector3("linearFactor", b.LinearFactor)) return false;
-                if (r.Has("angularFactor") && !r.Vector3("angularFactor", b.AngularFactor)) return false;
-                if (r.Has("mesh") && !r.AssetId("mesh", b.MeshAsset)) return false;
-                if (r.Has("meshIndex") && !r.Int("meshIndex", b.MeshIndex)) return false;
-                if (!r.Finish(error)) return false;
-                b.Shape = static_cast<ColliderShape>(shape);
-                if (!Valid(b)) { error = "Invalid rigid body parameters."; return false; }
-                return true;
-            }));
-        RegisterComponentSerializer(MakeComponentSerializer<CharacterControllerComponent>(
-            "CharacterController", 1,
-            [](const auto& c, ComponentWriter& w, std::string&) {
-                w.Float("radius", c.Radius);
-                w.Float("height", c.Height);
-                w.Float("stepHeight", c.StepHeight);
-                w.Float("skinWidth", c.SkinWidth);
-                w.Float("slopeLimit", c.SlopeLimitDegrees);
-                w.Int("group", c.Group);
-                w.Int("mask", c.Mask);
-                w.Bool("enabled", c.Enabled);
-                return true;
-            },
-            [](auto& c, const ComponentReader& r, std::string& error) {
-                if (!r.Float("radius", c.Radius) || !r.Float("height", c.Height) ||
-                    !r.Float("stepHeight", c.StepHeight) || !r.Float("skinWidth", c.SkinWidth) ||
-                    !r.Float("slopeLimit", c.SlopeLimitDegrees) || !r.Int("group", c.Group) ||
-                    !r.Int("mask", c.Mask))
-                    return false;
-                if (r.Has("enabled") && !r.Bool("enabled", c.Enabled))
-                    return false;
-                if (!r.Finish(error))
-                    return false;
-                if (!CharacterController::IsValid(c))
-                {
-                    error = "Invalid character controller parameters.";
-                    return false;
-                }
-                return true;
-            }));
+        static std::once_flag once;
+        std::call_once(once, [] {
+            RegisterComponentSerializer(MakeComponentSerializer<RigidBodyComponent>("RigidBody", 1,
+                [](const auto& b, ComponentWriter& w, std::string&) {
+                    w.Int("shape", static_cast<int>(b.Shape)); w.Vector3("extents", b.HalfExtents);
+                    w.Float("radius", b.Radius); w.Float("height", b.Height); w.Float("mass", b.Mass);
+                    w.Float("friction", b.Friction); w.Int("group", b.Group); w.Int("mask", b.Mask);
+                    w.Bool("kinematic", b.Kinematic);
+                    w.Float("restitution", b.Restitution);
+                    w.Float("linearDamping", b.LinearDamping);
+                    w.Float("angularDamping", b.AngularDamping);
+                    w.Vector3("linearFactor", b.LinearFactor);
+                    w.Vector3("angularFactor", b.AngularFactor);
+                    w.AssetId("mesh", b.MeshAsset);
+                    w.Int("meshIndex", b.MeshIndex);
+                    return true;
+                },
+                [](auto& b, const ComponentReader& r, std::string& error) {
+                    int shape;
+                    if (!r.Int("shape", shape) || shape < 0 || shape > 4 || !r.Vector3("extents", b.HalfExtents) ||
+                        !r.Float("radius", b.Radius) || !r.Float("height", b.Height) || !r.Float("mass", b.Mass) ||
+                        !r.Float("friction", b.Friction) || !r.Int("group", b.Group) || !r.Int("mask", b.Mask) ||
+                        !r.Bool("kinematic", b.Kinematic))
+                        return false;
+                    // Fields appended after the original rigid body format are optional so
+                    // scenes authored before they existed still load with sensible defaults.
+                    if (r.Has("restitution") && !r.Float("restitution", b.Restitution)) return false;
+                    if (r.Has("linearDamping") && !r.Float("linearDamping", b.LinearDamping)) return false;
+                    if (r.Has("angularDamping") && !r.Float("angularDamping", b.AngularDamping)) return false;
+                    if (r.Has("linearFactor") && !r.Vector3("linearFactor", b.LinearFactor)) return false;
+                    if (r.Has("angularFactor") && !r.Vector3("angularFactor", b.AngularFactor)) return false;
+                    if (r.Has("mesh") && !r.AssetId("mesh", b.MeshAsset)) return false;
+                    if (r.Has("meshIndex") && !r.Int("meshIndex", b.MeshIndex)) return false;
+                    if (!r.Finish(error)) return false;
+                    b.Shape = static_cast<ColliderShape>(shape);
+                    if (!Valid(b)) { error = "Invalid rigid body parameters."; return false; }
+                    return true;
+                }));
+            RegisterComponentSerializer(MakeComponentSerializer<CharacterControllerComponent>(
+                "CharacterController", 1,
+                [](const auto& c, ComponentWriter& w, std::string&) {
+                    w.Float("radius", c.Radius);
+                    w.Float("height", c.Height);
+                    w.Float("stepHeight", c.StepHeight);
+                    w.Float("skinWidth", c.SkinWidth);
+                    w.Float("slopeLimit", c.SlopeLimitDegrees);
+                    w.Int("group", c.Group);
+                    w.Int("mask", c.Mask);
+                    w.Bool("enabled", c.Enabled);
+                    return true;
+                },
+                [](auto& c, const ComponentReader& r, std::string& error) {
+                    if (!r.Float("radius", c.Radius) || !r.Float("height", c.Height) ||
+                        !r.Float("stepHeight", c.StepHeight) || !r.Float("skinWidth", c.SkinWidth) ||
+                        !r.Float("slopeLimit", c.SlopeLimitDegrees) || !r.Int("group", c.Group) ||
+                        !r.Int("mask", c.Mask))
+                        return false;
+                    if (r.Has("enabled") && !r.Bool("enabled", c.Enabled))
+                        return false;
+                    if (!r.Finish(error))
+                        return false;
+                    if (!CharacterController::IsValid(c))
+                    {
+                        error = "Invalid character controller parameters.";
+                        return false;
+                    }
+                    return true;
+                }));
+
+            const auto canAddPhysicsBody = [](const Registry& registry, Entity entity) {
+                return registry.IsAlive(entity) &&
+                    !registry.Has<RigidBodyComponent>(entity) &&
+                    !registry.Has<CharacterControllerComponent>(entity);
+            };
+            RegisterComponentDescriptor(ComponentDescriptor{
+                .Name = "Rigid Body",
+                .Category = "Physics",
+                .Order = 10,
+                .CanAdd = canAddPhysicsBody,
+                .Add = [](Registry& registry, Entity entity) {
+                    registry.Emplace<RigidBodyComponent>(entity);
+                },
+            });
+            RegisterComponentDescriptor(ComponentDescriptor{
+                .Name = "Box Collider",
+                .Category = "Physics",
+                .Order = 20,
+                .CanAdd = canAddPhysicsBody,
+                .Add = [](Registry& registry, Entity entity) {
+                    RigidBodyComponent body;
+                    body.Shape = ColliderShape::Box;
+                    body.Mass = 0.0f;
+                    registry.Emplace<RigidBodyComponent>(entity, body);
+                },
+            });
+            RegisterComponentDescriptor(ComponentDescriptor{
+                .Name = "Sphere Collider",
+                .Category = "Physics",
+                .Order = 30,
+                .CanAdd = canAddPhysicsBody,
+                .Add = [](Registry& registry, Entity entity) {
+                    RigidBodyComponent body;
+                    body.Shape = ColliderShape::Sphere;
+                    body.Mass = 0.0f;
+                    registry.Emplace<RigidBodyComponent>(entity, body);
+                },
+            });
+            RegisterComponentDescriptor(ComponentDescriptor{
+                .Name = "Capsule Collider",
+                .Category = "Physics",
+                .Order = 40,
+                .CanAdd = canAddPhysicsBody,
+                .Add = [](Registry& registry, Entity entity) {
+                    RigidBodyComponent body;
+                    body.Shape = ColliderShape::Capsule;
+                    body.Mass = 0.0f;
+                    registry.Emplace<RigidBodyComponent>(entity, body);
+                },
+            });
+            RegisterComponentDescriptor(ComponentDescriptor{
+                .Name = "Plane Collider",
+                .Category = "Physics",
+                .Order = 50,
+                .CanAdd = canAddPhysicsBody,
+                .Add = [](Registry& registry, Entity entity) {
+                    RigidBodyComponent body;
+                    body.Shape = ColliderShape::Plane;
+                    body.Mass = 0.0f;
+                    registry.Emplace<RigidBodyComponent>(entity, body);
+                },
+            });
+            RegisterComponentDescriptor(ComponentDescriptor{
+                .Name = "Mesh Collider",
+                .Category = "Physics",
+                .Order = 60,
+                .CanAdd = canAddPhysicsBody,
+                .Add = [](Registry& registry, Entity entity) {
+                    RigidBodyComponent body;
+                    body.Shape = ColliderShape::Mesh;
+                    body.Mass = 0.0f;
+                    registry.Emplace<RigidBodyComponent>(entity, body);
+                },
+            });
+            RegisterComponentDescriptor(ComponentDescriptor{
+                .Name = "Character Controller",
+                .Category = "Physics",
+                .Order = 70,
+                .CanAdd = canAddPhysicsBody,
+                .Add = [](Registry& registry, Entity entity) {
+                    registry.Emplace<CharacterControllerComponent>(entity);
+                },
+            });
+        });
     }
 }
