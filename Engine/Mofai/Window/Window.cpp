@@ -2,7 +2,9 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <limits>
+#include <map>
 #include <utility>
 
 namespace Mofai
@@ -61,12 +63,72 @@ namespace Mofai
                 default: return MouseButton::Unknown;
             }
         }
+
+        GamepadButton TranslateGamepadButton(std::uint8_t button) noexcept
+        {
+            switch (button)
+            {
+                case SDL_GAMEPAD_BUTTON_SOUTH: return GamepadButton::A;
+                case SDL_GAMEPAD_BUTTON_EAST: return GamepadButton::B;
+                case SDL_GAMEPAD_BUTTON_WEST: return GamepadButton::X;
+                case SDL_GAMEPAD_BUTTON_NORTH: return GamepadButton::Y;
+                case SDL_GAMEPAD_BUTTON_BACK: return GamepadButton::Back;
+                case SDL_GAMEPAD_BUTTON_GUIDE: return GamepadButton::Guide;
+                case SDL_GAMEPAD_BUTTON_START: return GamepadButton::Start;
+                case SDL_GAMEPAD_BUTTON_LEFT_STICK: return GamepadButton::LeftStick;
+                case SDL_GAMEPAD_BUTTON_RIGHT_STICK: return GamepadButton::RightStick;
+                case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return GamepadButton::LeftShoulder;
+                case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return GamepadButton::RightShoulder;
+                case SDL_GAMEPAD_BUTTON_DPAD_UP: return GamepadButton::DpadUp;
+                case SDL_GAMEPAD_BUTTON_DPAD_DOWN: return GamepadButton::DpadDown;
+                case SDL_GAMEPAD_BUTTON_DPAD_LEFT: return GamepadButton::DpadLeft;
+                case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return GamepadButton::DpadRight;
+                default: return GamepadButton::Unknown;
+            }
+        }
+
+        bool TranslateGamepadAxis(std::uint8_t axis, std::int16_t raw, GamepadAxis& outAxis, float& outValue) noexcept
+        {
+            switch (axis)
+            {
+                case SDL_GAMEPAD_AXIS_LEFTX: outAxis = GamepadAxis::LeftX; break;
+                case SDL_GAMEPAD_AXIS_LEFTY: outAxis = GamepadAxis::LeftY; break;
+                case SDL_GAMEPAD_AXIS_RIGHTX: outAxis = GamepadAxis::RightX; break;
+                case SDL_GAMEPAD_AXIS_RIGHTY: outAxis = GamepadAxis::RightY; break;
+                case SDL_GAMEPAD_AXIS_LEFT_TRIGGER: outAxis = GamepadAxis::LeftTrigger; break;
+                case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER: outAxis = GamepadAxis::RightTrigger; break;
+                default: return false;
+            }
+            if (outAxis == GamepadAxis::LeftTrigger || outAxis == GamepadAxis::RightTrigger)
+                outValue = std::clamp(static_cast<float>(raw) / 32767.0f, 0.0f, 1.0f);
+            else
+                outValue = std::clamp(static_cast<float>(raw) / 32767.0f, -1.0f, 1.0f);
+            return true;
+        }
     }
 
     struct Window::Impl
     {
+        struct GamepadState
+        {
+            SDL_Gamepad* Handle = nullptr;
+        };
         SDL_Window* NativeWindow = nullptr;
         bool TextInputActive = false;
+        bool GamepadSubsystem = false;
+        // All opened gamepads feed one logical gamepad input state.
+        std::map<SDL_JoystickID, GamepadState> Gamepads;
+
+        void CloseGamepads() noexcept
+        {
+            for (auto& [id, state] : Gamepads)
+            {
+                (void)id;
+                if (state.Handle)
+                    SDL_CloseGamepad(state.Handle);
+            }
+            Gamepads.clear();
+        }
     };
 
     Window::Window() = default;
@@ -124,6 +186,9 @@ namespace Mofai
             return false;
         }
 
+        // Gamepad support is optional: a machine without a joystick subsystem still runs.
+        implementation->GamepadSubsystem = SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+
         SDL_WindowFlags flags = 0;
         if (properties.Resizable)
             flags |= SDL_WINDOW_RESIZABLE;
@@ -171,6 +236,12 @@ namespace Mofai
         {
             if (m_Impl->TextInputActive)
                 SDL_StopTextInput(m_Impl->NativeWindow);
+            m_Impl->CloseGamepads();
+            if (m_Impl->GamepadSubsystem)
+            {
+                SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+                m_Impl->GamepadSubsystem = false;
+            }
             SDL_DestroyWindow(m_Impl->NativeWindow);
             SDL_QuitSubSystem(SDL_INIT_VIDEO);
         }
@@ -280,6 +351,52 @@ namespace Mofai
                 case SDL_EVENT_MOUSE_BUTTON_UP:
                     enqueueTranslatedEvent(std::make_unique<MouseButtonReleasedEvent>(
                         TranslateMouseButton(event.button.button), event.button.x, event.button.y));
+                    break;
+
+                case SDL_EVENT_GAMEPAD_ADDED:
+                    if (IsOpen() && m_Impl && !m_Impl->Gamepads.contains(event.gdevice.which))
+                    {
+                        if (SDL_Gamepad* gamepad = SDL_OpenGamepad(event.gdevice.which))
+                            m_Impl->Gamepads.emplace(event.gdevice.which, Impl::GamepadState{gamepad});
+                    }
+                    break;
+
+                case SDL_EVENT_GAMEPAD_REMOVED:
+                    if (m_Impl)
+                    {
+                        const auto found = m_Impl->Gamepads.find(event.gdevice.which);
+                        if (found != m_Impl->Gamepads.end())
+                        {
+                            if (found->second.Handle)
+                                SDL_CloseGamepad(found->second.Handle);
+                            m_Impl->Gamepads.erase(found);
+                        }
+                    }
+                    break;
+
+                case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+                case SDL_EVENT_GAMEPAD_BUTTON_UP:
+                    if (m_Impl && m_Impl->Gamepads.contains(event.gbutton.which))
+                    {
+                        const GamepadButton button = TranslateGamepadButton(event.gbutton.button);
+                        if (button != GamepadButton::Unknown)
+                        {
+                            if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
+                                enqueueTranslatedEvent(std::make_unique<GamepadButtonPressedEvent>(button));
+                            else
+                                enqueueTranslatedEvent(std::make_unique<GamepadButtonReleasedEvent>(button));
+                        }
+                    }
+                    break;
+
+                case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+                    if (m_Impl && m_Impl->Gamepads.contains(event.gaxis.which))
+                    {
+                        GamepadAxis axis = GamepadAxis::LeftX;
+                        float value = 0.0f;
+                        if (TranslateGamepadAxis(event.gaxis.axis, event.gaxis.value, axis, value))
+                            enqueueTranslatedEvent(std::make_unique<GamepadAxisEvent>(axis, value));
+                    }
                     break;
 
                 default:

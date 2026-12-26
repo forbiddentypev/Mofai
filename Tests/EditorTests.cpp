@@ -1,3 +1,4 @@
+#include <Assets/ActionMapAsset.h>
 #include <Editor/AssetBrowserModel.h>
 #include <Editor/AssetIconCache.h>
 #include <Editor/Editor.h>
@@ -252,6 +253,51 @@ TEST_CASE("Asset browser model derives folders, breadcrumbs, search, and icon ca
     REQUIRE(Model::IconForAssetType(Mofai::AssetType::Scene) == Mofai::Editor::EditorIcon::Mesh);
     REQUIRE(Model::IconForAssetType(Mofai::AssetType::Font) == Mofai::Editor::EditorIcon::Script);
     REQUIRE(Model::IconForAssetType(Mofai::AssetType::Unknown) == Mofai::Editor::EditorIcon::Script);
+
+    std::filesystem::remove_all(root);
+}
+
+TEST_CASE("Editor creates and opens Action Map assets under Project")
+{
+    const auto root = EditorTestRoot("actionmap");
+    ResetDirectory(root);
+
+    Mofai::Editor::Editor editor;
+    std::string error;
+    REQUIRE(editor.CreateProject(root, "Action Map Project", &error));
+    REQUIRE(editor.GetAssetRegistry() != nullptr);
+    Mofai::AssetRegistry& registry = *editor.GetAssetRegistry();
+
+    Mofai::ActionMapDefinition definition;
+    definition.Name = "Player";
+    Mofai::ActionDefinition move;
+    move.Name = "Move";
+    move.Type = Mofai::ActionValueType::Axis2D;
+    Mofai::ActionBinding forward;
+    forward.Source = Mofai::ActionBindingSource::Key;
+    forward.KeyValue = Mofai::KeyCode::W;
+    forward.Scale = {0.0f, 1.0f, 0.0f};
+    move.Bindings.push_back(forward);
+    definition.Actions.push_back(move);
+
+    Mofai::AssetId asset;
+    REQUIRE(Mofai::CreateActionMapAsset(registry,
+        "assets/actionmaps/Player.actionmap", definition, asset, &error));
+    REQUIRE(asset.IsValid());
+    const Mofai::AssetRecord* record = registry.Find(asset);
+    REQUIRE(record != nullptr);
+    REQUIRE(record->Type == Mofai::AssetType::ActionMap);
+    REQUIRE(record->Type == Mofai::ParseAssetType("actionmap"));
+
+    const auto assets = Mofai::Editor::AssetBrowserModel::GetFolderAssets(
+        registry, "assets/actionmaps");
+    REQUIRE(assets.size() == 1);
+    REQUIRE(assets[0]->Id == asset);
+
+    editor.OpenActionMapAsset(asset);
+    REQUIRE(editor.GetActionMapPanel().IsOpen());
+    REQUIRE(editor.GetActionMapPanel().OpenAsset(registry, asset));
+    REQUIRE_FALSE(editor.GetActionMapPanel().OpenAsset(registry, Mofai::AssetId::Generate()));
 
     std::filesystem::remove_all(root);
 }

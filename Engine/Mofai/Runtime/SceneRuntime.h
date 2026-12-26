@@ -1,5 +1,6 @@
 #pragma once
 
+#include <Input/ActionMap.h>
 #include <Physics/Physics.h>
 #include <Particles/Particles.h>
 #include <Navigation/Navigation.h>
@@ -36,6 +37,18 @@ namespace Mofai
         bool Update(float seconds, std::string* error = nullptr);
         void SetPaused(bool paused);
         void Draw(int width, int height);
+        // Evaluates the runtime action maps from this frame's low-level Input.
+        void EvaluateActionMaps(const Input& input);
+        // Loads a registered .actionmap asset into the runtime action maps.
+        bool AddActionMapFromAsset(
+            const AssetId& actionMapAsset,
+            int priority = 0,
+            bool enabled = true,
+            std::string* error = nullptr);
+        [[nodiscard]] ActionMapRuntime& GetActionMaps() noexcept;
+        [[nodiscard]] const ActionMapRuntime& GetActionMaps() const noexcept;
+        [[nodiscard]] CharacterController& GetCharacterController() noexcept;
+        [[nodiscard]] const CharacterController& GetCharacterController() const noexcept;
         [[nodiscard]] PhysicsWorld& GetPhysics() noexcept;
         [[nodiscard]] ParticleSystem& GetParticles() noexcept;
         [[nodiscard]] NavigationGrid& GetNavigation() noexcept;

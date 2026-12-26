@@ -119,10 +119,36 @@ Manages application windows and their properties.
 Provides unified input handling.
 
 -   **Keyboard:** Keyboard input.
--   **Mouse:** Mouse input and movement.
--   **Gamepad:** Gamepad input.
+-   **Mouse:** Mouse input and movement, including per-frame deltas and scroll.
+-   **Gamepad:** Standard gamepad button and axis input from SDL3.
+-   **ActionMap:** Asset-backed action maps that translate low-level input into
+    logical gameplay actions.
 -   **InputActions:** Action-based input handling.
--   **InputMapping:** Configurable input mappings.
+-   **InputMapping:** Configurable low-level input mappings retained for
+    compatibility.
+
+`Input` remains the low-level state source: keys, mouse buttons/position/deltas,
+scroll deltas, gamepad buttons/axes and frame text input are updated from engine
+events and cleared on focus loss. `InputMapping` continues to provide legacy
+named action bindings over that state.
+
+Action Maps are defined separately from their evaluated runtime state.
+`ActionMapDefinition` holds serialized map, action and binding data;
+`ActionMapRuntime` owns evaluated `ActionState` values, active/consumed state,
+priorities and events. Actions support `Bool`, `Axis1D`, `Axis2D` and `Axis3D`
+values normalized to `Math::Vector3`, with `Started`, `Triggered` and
+`Completed` lifecycle phases. Bindings cover keyboard keys, mouse buttons,
+mouse deltas, scroll deltas, gamepad buttons and gamepad axes, with per-binding
+scale, deadzone and `InputControlScheme` (`Any`, `KeyboardMouse`, `Gamepad`).
+Maps can be enabled/disabled, layered by priority, and consuming actions can
+claim their active sources from lower-priority layers. Evaluating an existing
+map name replaces its definition while preserving matching action state.
+
+`.actionmap` files use a versioned text format (`version = 1`) parsed and
+written by `Input/ActionMapFile.h`. `ActionMapAsset` helpers create, read and
+save them through the existing `AssetRegistry` (registered as
+`AssetType::ActionMap`), validating definitions and refreshing the registry on
+change. The Editor and standalone runtime use the same `ActionMapRuntime` API.
 
 ### 2.5 Math
 
@@ -525,30 +551,59 @@ Provides audio playback and processing.
 
 ### 2.14 Physics
 
-Provides physical simulation and collision functionality through Bullet.
+Provides physical simulation, collision queries and character movement through
+a replaceable backend architecture.
 
--   **World:** `PhysicsWorld` owns Bullet configuration, dispatcher, broadphase,
-    solver and bodies. It initializes gravity, validates bodies and steps
-    simulation; body creation/removal tracks live scene entities.
+-   **World:** `PhysicsWorld` is Mofai's public simulation API and owns the
+    backend through an internal `PhysicsBackend` interface. It initializes
+    gravity, validates bodies, synchronizes scene transforms, steps simulation
+    and tracks live scene entities.
+-   **Backend boundary:** `PhysicsBackend.h` defines the internal backend seam
+    (world lifecycle, body creation/removal/transform/velocity, stepping,
+    contacts, raycasts, overlaps and shape casts). The in-tree Bullet
+    implementation lives in `BulletPhysicsBackend.cpp` and is created by
+    `CreateBulletPhysicsBackend()`. This boundary is internal and is not yet a
+    stable third-party plugin API; replacing the backend means implementing the
+    interface and swapping the internal factory while preserving the public
+    `PhysicsWorld` API.
 -   **Bodies:** `RigidBodyComponent` stores box half extents, sphere radius,
     capsule radius/height, mass, friction, restitution, linear/angular damping,
     collision group/mask, kinematic flag and per-axis linear/angular factors.
     Mass 0 is static, kinematics follow their Transform and push dynamic bodies.
     Colliding bodies combine restitution with the larger of the two values.
--   **Colliders:** Box, sphere and capsule shapes honour Transform scale.
-    `PhysicsDebug` builds world-space wireframe segments for each shape and
-    collects them scene-wide for viewport visualization.
--   **Collision:** `PhysicsWorld::Step` emits `Began`/`Ended` transitions with
-    stable First/Second entity ordering. Events include the average world-space
-    contact point and a unit normal pointing from First toward Second. Contacts
-    are filtered by bullets group/mask. Games receive them through
-    `RuntimeApplication::OnCollision` or `PhysicsWorld::GetCollisionEvents`.
+-   **Colliders:** Box, sphere, capsule, plane and mesh shapes are supported.
+    Convex shapes honour Transform scale; planes and mesh colliders must be
+    static or kinematic. Mesh colliders reference a model asset and mesh index
+    and resolve collision triangles through `PhysicsWorld::SetMeshProvider`
+    (the runtime wires this to `ResourceManager`). `PhysicsDebug` builds
+    world-space wireframe segments for each shape and collects them scene-wide
+    for viewport visualization.
+-   **Collision:** `PhysicsWorld::Step` emits `CollisionPhase::Started`,
+    `Persisted` and `Ended` events with stable First/Second entity ordering.
+    Events include the average world-space contact point and a unit normal
+    pointing from First toward Second. The legacy `Began` flag remains true
+    only for `Started` events. Contacts are filtered by symmetric group/mask
+    tests. Games receive events through `RuntimeApplication::OnCollision` or
+    `PhysicsWorld::GetCollisionEvents`.
+-   **Queries:** `Raycast`, `RaycastAll`, `Overlap` and `ShapeCast` accept
+    `PhysicsQueryFilter` layer masks and ignored entities. Raycast and shape-cast
+    results are sorted by distance and include hit points and normals.
+-   **Character controller:** `CharacterControllerComponent` and
+    `CharacterController` provide a dedicated kinematic capsule mover,
+    separate from rigid bodies. `Move` performs collide-and-slide shape casts
+    with optional step support, skin width, slope limit, ground probe and
+    layer/mask filtering, and writes the resulting world position back to the
+    entity's local Transform while preserving parent hierarchies. The entity
+    Transform represents the capsule center; total capsule height is
+    `Height + 2 * Radius`. An entity cannot have both `RigidBodyComponent` and
+    `CharacterControllerComponent`.
 -   **Runtime API:** Linear and angular velocity get/set, gravity get/set,
     body count and static validation are available; locked axes mask assigned
     velocities.
 -   **Serialization:** The registered `RigidBody` version 1 component format is
-    backward compatible; appended restitution, damping and factor keys are
-    optional when loading older scenes.
+    backward compatible; appended restitution, damping, factor and mesh keys
+    are optional when loading older scenes. Character controllers serialize
+    through their own registered version 1 component format.
 
 ### 2.15 Animation
 
@@ -746,6 +801,12 @@ project-root `CMakeLists.txt` and `.build/` info, build configuration,
 built executable path, and build-freshness state. Content Browser and Properties material/shader creation use
 resolved layout defaults, and `ShaderAuthoring` writes default-lit
 `.vert`/`.frag` pairs without overwriting existing files.
+**Project → Action Map** opens the Action Map panel, which lists registered
+`.actionmap` assets, opens one for editing, creates new maps in the project
+asset tree, validates and saves action/binding definitions, and reports errors
+to the panel and Console. Double-clicking an Action Map in the Content Browser
+opens the same panel on that asset. The Properties panel authors Plane and Mesh
+colliders and `CharacterControllerComponent` alongside rigid bodies.
 Scene saving uses `SceneSaveDialog` and `ProjectFolderBrowser` for
 project-scoped folder navigation, folder creation, filename validation,
 and `SaveSceneAs` destination normalization. `Ctrl+Shift+S` (or Scene →
@@ -1261,7 +1322,7 @@ A directory's existence does not mean its subsystem is implemented.
     input-capture queries.
 -   **Editor:** Separate `MofaiEditor` target with Viewport, on-demand
     Game, Scene Hierarchy, Properties, Content Browser, Asset Tree,
-    Console, Project Settings, on-demand Code Editor, and lazy Project
+    Action Map, Console, Project Settings, on-demand Code Editor, and lazy Project
     Hub; renderer-owned off-screen targets (released when Game closes),
     centralized theme, default/resettable dock layout (centre Viewport,
     right Hierarchy/Properties split, bottom Content Browser/Console tabs,
@@ -1371,19 +1432,32 @@ cameras can be picked directly in the viewport. An optional picture-in-picture
 camera preview renders the selected camera through a dedicated offscreen target
 (`ViewportRenderer::RenderCameraPreview`) with sky, lighting, and scene geometry
 only—no editor icons, frustums, grid, physics debug wireframes, or gizmos.
-Bullet owns rigid bodies and emits contact transitions during fixed steps;
-each `CollisionEvent` carries the contact point and First-to-Second normal in
-addition to the entity pair and Began/Ended flag. Rigid-body restitution,
-damping and axis factors integrate through the same fixed-step path.
-OpenAL owns its device, context, sources and shared buffers. Shutdown releases
-audio and physics before resource data, and GPU bindings before the renderer
-and window.
+`SceneRuntime` owns the runtime `PhysicsWorld`, `CharacterController` and
+`ActionMapRuntime`, plus the mesh-collider provider backed by
+`ResourceManager`. `RuntimeApplication` evaluates action maps from the current
+low-level `Input` before `OnGameUpdate`, runs `OnGameFixedUpdate` before each
+fixed physics step, and forwards `CollisionEvent` phases to `OnCollision`.
+Native games can thus follow `Player Input → Action Map → Character
+Controller → Physics World → Scene Transforms → Camera System` through
+`GetActionMaps()`, `GetCharacterController()`, `GetPhysics()` and
+`AddActionMapFromAsset()`. `SceneRuntime` exposes the same Action Map and
+character APIs so Editor Play Mode and standalone executables share one
+implementation.
 
-The first version uses CPU skinning and a single primary camera. Supported
-colliders are box, sphere and capsule. Native games build with CMake and use
-the public lifecycle hooks; see `Games/OrbitDemo`. Networking, terrain,
-particles, advanced navigation, animation graphs, RenderGraph, additional
-graphics backends, profiling and a complete scripting language are deferred.
+Physics uses the replaceable backend boundary described in Section 2.14;
+Bullet remains the initial backend for rigid bodies, queries, contacts and
+capsule shape casts. Collision events carry Started/Persisted/Ended phases,
+contact point and First-to-Second normal. Colliders include box, sphere,
+capsule, plane and mesh; characters use the dedicated kinematic controller
+rather than a rigid body. OpenAL owns its device, context, sources and shared
+buffers. Shutdown releases audio and physics before resource data, and GPU
+bindings before the renderer and window.
+
+The first version uses CPU skinning and a single primary camera. Native games
+build with CMake and use the public lifecycle hooks; see `Games/OrbitDemo`.
+Networking, terrain, particles, advanced navigation, animation graphs,
+RenderGraph, additional graphics backends, profiling and a complete scripting
+language are deferred.
 
 ## Editor Play Mode
 
@@ -1404,6 +1478,9 @@ simulation and active audio sources, and Resume continues the same copy.
 Stop releases runtime resources and restores the original scene and selection.
 Saving is available only in Edit mode through Scene → Save Scene.
 
+Editor Play Mode evaluates registered Action Map assets from the editor's
+current `Input` when available, drives the shared `SceneRuntime` physics and
+character controller, and uses the same public Action Map API as native games.
 Native `RuntimeApplication` game hooks run in standalone executables.
 Editor Play Mode currently simulates registered scene components. It does not
 load or execute a native game's executable or C++ hooks inside the Editor;

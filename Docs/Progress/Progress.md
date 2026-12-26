@@ -1132,3 +1132,22 @@ SDL_VIDEODRIVER=offscreen MF_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --ou
 - Automatic folder detection covers conventional names only. Unusual existing layouts should set explicit locations in Project Settings.
 - The generated C++ CMake template is a single built-in starter; it does not offer multiple templates or overwrite existing build files. Arbitrary build configuration remains user-managed, and `ScriptEngine` still requires a root `CMakeLists.txt` rather than walking up to a parent.
 - Scene save dialog navigation is headless-testable state in the Editor modal; interactive desktop visual inspection was not performed.
+
+
+## Action Maps, Replaceable Physics Backend, and Gameplay Foundations (2026-12-26)
+
+### Delivered
+
+- Added asset-backed Action Maps (`ActionMapDefinition`, `ActionMapRuntime`, `ActionMapFile.h`, `.actionmap` text format version 1, `ActionMapAsset` helpers, `AssetType::ActionMap`). Actions support Bool/1D/2D/3D values, Started/Triggered/Completed phases, keyboard/mouse/gamepad bindings, deadzones, scales, control schemes, priorities, enable/disable, consumption, and state-preserving map replacement.
+- Extended low-level Input and SDL3 Window with gamepad button/axis state, mouse deltas, scroll deltas, text input, and focus-loss clearing while retaining existing `InputMapping`.
+- Added the Editor Action Map panel under **Project → Action Map** with create/list/open/edit/save/reload, Content Browser classification and double-click opening, and Play Mode input evaluation.
+- Split physics internals behind the replaceable `PhysicsBackend` boundary with the in-tree `BulletPhysicsBackend` implementation. Public `PhysicsWorld` now provides raycasts, overlap tests, shape casts, layer masks/ignored entities, Plane and Mesh colliders, Started/Persisted/Ended collision phases, and a dedicated kinematic capsule `CharacterController` with collide-and-slide, step, slope, ground and layer handling. Properties authors Plane/Mesh colliders and Character Controller components.
+- Integrated Action Maps, Character Controller, mesh-collider resolution through `ResourceManager`, and gameplay update ordering into `SceneRuntime` and `RuntimeApplication`, shared by Editor Play Mode and standalone games.
+- Added `Tests/ActionMapTests.cpp`, `Tests/GameplayPhysicsTests.cpp`, and Editor Action Map tests; full build and CTest passed 4/4.
+
+### Known limitations
+
+- `PhysicsBackend` is an internal replacement seam, not a stable third-party plugin API; only the Bullet backend is provided.
+- Mesh colliders are static/kinematic triangle meshes; convex decomposition and dynamic mesh colliders are not implemented.
+- Character movement is caller-driven capsule collide-and-slide without built-in gravity, animation, or moving-platform parenting.
+- Action Map input handling covers keyboard/mouse/gamepad bindings and control-scheme filtering but does not include runtime rebinding gestures or touch input.

@@ -719,10 +719,13 @@ namespace Mofai::Editor
             ImGui::TextDisabled("Simulation state: %s", state);
 
             int shape = static_cast<int>(body.Shape);
-            constexpr const char* shapes[] = {"Box", "Sphere", "Capsule"};
-            if (ImGui::Combo("Collider shape", &shape, shapes, 3))
+            constexpr const char* shapes[] = {"Box", "Sphere", "Capsule", "Plane", "Mesh"};
+            if (ImGui::Combo("Collider shape", &shape, shapes, 5))
             {
                 body.Shape = static_cast<ColliderShape>(shape);
+                if ((body.Shape == ColliderShape::Plane || body.Shape == ColliderShape::Mesh) &&
+                    !body.Kinematic && body.Mass > 0.0f)
+                    body.Mass = 0.0f;
                 changed = true;
             }
             if (body.Shape == ColliderShape::Box)
@@ -737,7 +740,7 @@ namespace Mofai::Editor
                         0.01f, 10000.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp))
                     changed = true;
             }
-            else
+            else if (body.Shape == ColliderShape::Capsule)
             {
                 if (ImGui::DragFloat("Radius", &body.Radius, 0.02f,
                         0.01f, 10000.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp))
@@ -745,6 +748,43 @@ namespace Mofai::Editor
                 if (ImGui::DragFloat("Height", &body.Height, 0.02f,
                         0.01f, 10000.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp))
                     changed = true;
+            }
+            else if (body.Shape == ColliderShape::Plane)
+            {
+                ImGui::TextDisabled("Infinite collision plane in local +Y. Use Transform to orient it.");
+            }
+            else if (body.Shape == ColliderShape::Mesh)
+            {
+                const AssetRecord* selectedModel = context.Assets
+                    ? context.Assets->Find(body.MeshAsset) : nullptr;
+                const std::string preview = selectedModel
+                    ? selectedModel->RelativePath.generic_string() : "None";
+                if (ImGui::BeginCombo("Mesh asset", preview.c_str()))
+                {
+                    if (ImGui::Selectable("None", !selectedModel))
+                    {
+                        body.MeshAsset = {};
+                        changed = true;
+                    }
+                    if (context.Assets)
+                    {
+                        for (const AssetRecord& record : context.Assets->GetRecords())
+                        {
+                            if (record.Type != AssetType::Model)
+                                continue;
+                            const std::string label = record.RelativePath.generic_string();
+                            if (ImGui::Selectable(label.c_str(), selectedModel && selectedModel->Id == record.Id))
+                            {
+                                body.MeshAsset = record.Id;
+                                changed = true;
+                            }
+                        }
+                    }
+                    ImGui::EndCombo();
+                }
+                if (ImGui::DragInt("Mesh index", &body.MeshIndex, 0.1f, 0, 4096))
+                    changed = true;
+                ImGui::TextDisabled("Mesh colliders use a static or kinematic body.");
             }
 
             if (ImGui::Checkbox("Kinematic", &body.Kinematic))
@@ -795,6 +835,58 @@ namespace Mofai::Editor
             }
         }
 
+        void DrawCharacterControllerInspector(PanelContext& context, Entity entity)
+        {
+            auto& registry = context.ActiveScene->GetRegistry();
+            if (!registry.Has<CharacterControllerComponent>(entity) ||
+                !ImGui::CollapsingHeader("Character Controller", ImGuiTreeNodeFlags_DefaultOpen))
+                return;
+
+            CharacterControllerComponent& character =
+                registry.Get<CharacterControllerComponent>(entity);
+            bool changed = false;
+            if (ImGui::DragFloat("Radius", &character.Radius, 0.01f,
+                    0.05f, 100.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp))
+                changed = true;
+            if (ImGui::DragFloat("Height", &character.Height, 0.01f,
+                    0.0f, 100.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp))
+                changed = true;
+            ImGui::SetItemTooltip("Capsule cylindrical section between hemisphere centers.");
+            if (ImGui::DragFloat("Step height", &character.StepHeight, 0.01f,
+                    0.0f, 10.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp))
+                changed = true;
+            if (ImGui::DragFloat("Skin width", &character.SkinWidth, 0.002f,
+                    0.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp))
+                changed = true;
+            if (ImGui::SliderFloat("Slope limit", &character.SlopeLimitDegrees,
+                    1.0f, 90.0f, "%.1f deg"))
+                changed = true;
+            int group = static_cast<int>(character.Group);
+            if (ImGui::InputInt("Collision group", &group))
+            {
+                character.Group = static_cast<std::uint16_t>(std::clamp(group, 0, 65535));
+                changed = true;
+            }
+            int mask = static_cast<int>(character.Mask);
+            if (ImGui::InputInt("Collision mask", &mask))
+            {
+                character.Mask = static_cast<std::uint16_t>(std::clamp(mask, 0, 65535));
+                changed = true;
+            }
+            if (ImGui::Checkbox("Enabled", &character.Enabled))
+                changed = true;
+            ImGui::TextDisabled("The Transform is the capsule center; drive it with CharacterController::Move.");
+
+            if (changed && context.Owner)
+                context.Owner->NotifySceneChangedDeferred("Edit Character Controller");
+            if (ImGui::Button("Remove Character Controller"))
+            {
+                registry.Remove<CharacterControllerComponent>(entity);
+                if (context.Owner)
+                    context.Owner->NotifySceneChanged("Remove Character Controller");
+            }
+        }
+
         void DrawAddComponentMenu(PanelContext& context, Entity entity)
         {
             auto& registry = context.ActiveScene->GetRegistry();
@@ -820,9 +912,16 @@ namespace Mofai::Editor
                 registry.Emplace<AudioListenerComponent>(entity);
                 added = true;
             }
-            if (!registry.Has<RigidBodyComponent>(entity) && ImGui::MenuItem("Rigid Body"))
+            if (!registry.Has<RigidBodyComponent>(entity) &&
+                !registry.Has<CharacterControllerComponent>(entity) && ImGui::MenuItem("Rigid Body"))
             {
                 registry.Emplace<RigidBodyComponent>(entity);
+                added = true;
+            }
+            if (!registry.Has<CharacterControllerComponent>(entity) &&
+                !registry.Has<RigidBodyComponent>(entity) && ImGui::MenuItem("Character Controller"))
+            {
+                registry.Emplace<CharacterControllerComponent>(entity);
                 added = true;
             }
             if (registry.Has<RenderableComponent>(entity) && !registry.Has<AnimatorComponent>(entity) &&
@@ -1039,6 +1138,7 @@ namespace Mofai::Editor
         ImGui::Separator();
         DrawRenderableInspector(context, entity);
         DrawRigidBodyInspector(context, entity);
+        DrawCharacterControllerInspector(context, entity);
         DrawCameraInspector(context, entity);
         DrawAudioSourceInspector(context, entity);
         DrawAnimatorInspector(context, entity);

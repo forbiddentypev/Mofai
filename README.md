@@ -148,6 +148,78 @@ and stop hooks as needed. Link against `MofaiRuntime`. Create an empty
 project with `ProjectManager::CreateProject` or the Editor, add assets and a
 startup scene, and set the project path passed to the application.
 
+## Action Maps, character movement, and gameplay physics
+
+Action Maps are `.actionmap` assets edited under **Project → Action Map** or by
+double-clicking an Action Map in the Content Browser. Each map defines named
+actions with `Bool`, `Axis1D`, `Axis2D` or `Axis3D` values and bindings for
+keyboard keys, mouse buttons/deltas/scroll, and gamepad buttons/axes. Bindings
+have scale, deadzone and control-scheme (`Any`, `Keyboard & Mouse`, `Gamepad`)
+settings; actions can consume their sources, and maps can be enabled/disabled
+and layered by priority. Action definitions and evaluated runtime state are
+separate (`ActionMapDefinition` and `ActionMapRuntime`), and both the Editor
+and standalone runtime use the same public API.
+
+The Editor Play Mode and `RuntimeApplication` share `SceneRuntime`, which owns
+the `PhysicsWorld`, `ActionMapRuntime` and `CharacterController`. Standalone
+runtime update order is input/action-map evaluation, game frame update, fixed
+game update and physics step with collision callbacks, then scene/render
+updates.
+
+```cpp
+class PlayerGame final : public Mofai::RuntimeApplication
+{
+public:
+    using RuntimeApplication::RuntimeApplication;
+
+protected:
+    bool OnGameStart(std::string& error) override
+    {
+        const Mofai::AssetRecord* map = GetResources().GetAssetRegistry()->
+            FindByPath("assets/actionmaps/Player.actionmap");
+        if (!map)
+        {
+            error = "Missing assets/actionmaps/Player.actionmap";
+            return false;
+        }
+        return AddActionMapFromAsset(map->Id, 0, true, &error);
+    }
+
+    void OnGameFixedUpdate(float) override
+    {
+        const Mofai::Entity player = GetScene().FindEntityByName("Player");
+        if (!player)
+            return;
+        const Mofai::Math::Vector2 move = GetActionMaps().GetActionAxis2D("Player", "Move");
+        const Mofai::Math::Vector3 desired{move.x * 4.0f / 60.0f, -0.1f,
+            move.y * 4.0f / 60.0f};
+        Mofai::CharacterMoveResult result;
+        std::string error;
+        (void)GetCharacterController().Move(player, desired, &result, &error);
+        // Ask rays or shapes through GetPhysics().Raycast / ShapeCast as needed.
+    }
+
+    void OnCollision(const Mofai::CollisionEvent& event) override
+    {
+        if (event.IsStarted()) { /* began */ }
+        if (event.IsPersisted()) { /* staying in contact */ }
+        if (event.IsEnded()) { /* separated */ }
+    }
+};
+```
+
+`PhysicsWorld` exposes `Raycast`, `RaycastAll`, `Overlap` and `ShapeCast`
+queries with layer masks and ignored entities. `RigidBodyComponent` supports
+box, sphere, capsule, plane and mesh colliders (planes and meshes are static or
+kinematic; mesh colliders use the runtime's `ResourceManager` provider).
+Collision events report `Started`, `Persisted` and `Ended` phases with contact
+point and normal. `CharacterController::Move` performs collide-and-slide capsule
+movement with step support, slope limits, ground probing and layer/mask
+filtering; its entity Transform is the capsule center and total capsule height
+is `Height + 2 * Radius`. At the architecture level, `PhysicsWorld` is Mofai's
+public API and Bullet sits behind the internal `PhysicsBackend` boundary in
+`Physics/PhysicsBackend.h` and `BulletPhysicsBackend.cpp`.
+
 The demo also builds independently against this checkout:
 
 ```sh
@@ -187,17 +259,28 @@ The Properties panel edits Audio Source clips, volume, pitch, looping and spatia
 settings, and provides playback controls. **Panels → Audio Mixer** edits the
 volume and pitch of all scene sources. Animator components can select an
 imported model clip and edit playback time, speed and looping. Add audio,
-listener, animator, particle emitter and Rigid Body components through **Add
-Component** in the Properties panel. The Rigid Body section authors box,
-sphere and capsule colliders with mass, friction, restitution, damping,
-collision group/mask, kinematic state and per-axis motion/rotation locks.
+listener, animator, particle emitter, Rigid Body and Character Controller
+components through **Add Component** in the Properties panel. The Rigid Body
+section authors box, sphere, capsule, plane and mesh colliders with mass,
+friction, restitution, damping, collision group/mask, kinematic state,
+per-axis motion/rotation locks, and mesh asset/index for mesh colliders. The
+Character Controller section authors radius, height, step height, skin width,
+slope limit, collision group/mask and enabled state.
 **Panels → Particle Preview** shows the live CPU emitter simulation on an X/Y
-canvas. Particle emitters and rigid bodies are stored in scene files.
+canvas. Particle emitters, rigid bodies and character controllers are stored
+in scene files.
+
+Use **Project → Action Map** to create, locate, open and edit `.actionmap`
+assets. The panel validates names, bindings, scales, deadzones and control
+schemes before saving and refreshes the asset registry; Action Map assets also
+open from the Content Browser by double-click.
 
 The Viewport toolbar includes a **Physics Debug** toggle that overlays
 colour-coded collider wireframes (static, dynamic and kinematic) on the scene.
 Runtime games can inspect collision transitions and contact points/normals via
 `PhysicsWorld::GetCollisionEvents` or `RuntimeApplication::OnCollision`.
+Play Mode evaluates Action Maps from the editor's current input and uses the
+same `SceneRuntime` physics and Character Controller as standalone games.
 
 ## Editor Viewport 2.0
 

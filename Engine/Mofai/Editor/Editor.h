@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ActionMapPanel.h"
 #include "AssetsBrowserPanel.h"
 #include "AudioMixerPanel.h"
 #include "AssetTreePanel.h"
@@ -37,6 +38,11 @@
 #include <utility>
 #include <vector>
 
+namespace Mofai
+{
+    class Input;
+}
+
 namespace Mofai::Editor
 {
     enum class PlayState { Editing, Playing, Paused };
@@ -51,6 +57,8 @@ namespace Mofai::Editor
         void SetActiveScene(Scene* scene) noexcept;
         [[nodiscard]] PlayState GetPlayState() const noexcept { return m_PlayState; }
         [[nodiscard]] Scene* GetActiveScene() noexcept { return m_ActiveScene; }
+        // Supplies the host application's low-level input used by Action Maps in Play Mode.
+        void SetInput(const Input* input) noexcept { m_Input = input; }
         [[nodiscard]] bool StartPlay(std::string* error = nullptr);
         void PausePlay();
         void StopPlay() noexcept;
@@ -281,6 +289,12 @@ namespace Mofai::Editor
         [[nodiscard]] bool IsProjectBuildOutdated() const;
         [[nodiscard]] bool SetPanelVisible(std::string_view panelName, bool visible) noexcept;
         [[nodiscard]] bool IsPanelVisible(std::string_view panelName) const noexcept;
+        [[nodiscard]] ActionMapPanel& GetActionMapPanel() noexcept { return m_ActionMapPanel; }
+        [[nodiscard]] const ActionMapPanel& GetActionMapPanel() const noexcept { return m_ActionMapPanel; }
+        // Opens the Project -> Action Map panel, optionally starting the New Action Map dialog.
+        void OpenActionMapPanel(bool createNew = false) noexcept;
+        // Opens the Action Map panel on a specific registered action map asset.
+        void OpenActionMapAsset(const AssetId& actionMapAsset) noexcept;
         void ResetLayout() noexcept;
         [[nodiscard]] std::pair<int, int> GetViewportRenderSize() const noexcept;
         [[nodiscard]] std::pair<int, int> GetGameRenderSize() const noexcept;
@@ -348,6 +362,7 @@ namespace Mofai::Editor
         [[nodiscard]] std::pair<int, int> ToPixelSize(PanelSize size) const noexcept;
         void LogProjectWarnings(const Project& project);
 
+        const Input* m_Input = nullptr;
         Scene* m_ActiveScene = nullptr;
         Scene* m_EditScene = nullptr;
         std::unique_ptr<Scene> m_PlayScene;
@@ -402,6 +417,7 @@ namespace Mofai::Editor
         AssetTreePanel m_AssetTreePanel;
         InspectorPanel m_InspectorPanel;
         AssetsBrowserPanel m_AssetsBrowserPanel;
+        ActionMapPanel m_ActionMapPanel;
         ConsolePanel m_ConsolePanel;
         ProjectSettingsPanel m_ProjectSettingsPanel;
         AudioMixerPanel m_AudioMixerPanel;
@@ -411,7 +427,7 @@ namespace Mofai::Editor
         std::unique_ptr<CodeEditorPanel> m_CodeEditorPanel;
         unsigned int m_CodeEditorDockId = 0;
         unsigned int m_GameDockId = 0;
-        std::array<EditorPanel*, 11> m_Panels;
+        std::array<EditorPanel*, 12> m_Panels;
         PanelSize m_ViewportContentSize;
         PanelSize m_GameContentSize;
         float m_FramebufferScaleX = 1.0f;

@@ -70,8 +70,9 @@ endfunction()
 add_subdirectory(External/spdlog)
 
 # SDL3 provides the native window, input, events, OpenGL context and dialogs.
-# The engine does not use SDL audio, joystick, HID, camera, GPU/render, power,
-# sensor, tray, notification, Vulkan or GLES subsystems.
+# Joystick support is enabled for gamepad events; the engine does not use SDL
+# audio, haptic, camera, GPU/render, power, sensor, tray, notification, Vulkan
+# or GLES subsystems.
 set(SDL_SHARED OFF CACHE BOOL "Build SDL3 as a shared library" FORCE)
 set(SDL_STATIC ON CACHE BOOL "Build SDL3 as a static library" FORCE)
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "Build the SDL3 test support library" FORCE)
@@ -83,7 +84,7 @@ set(SDL_AUDIO OFF CACHE BOOL "Build SDL3 audio support" FORCE)
 set(SDL_GPU OFF CACHE BOOL "Build SDL3 GPU support" FORCE)
 set(SDL_RENDER OFF CACHE BOOL "Build SDL3 2D render support" FORCE)
 set(SDL_CAMERA OFF CACHE BOOL "Build SDL3 camera support" FORCE)
-set(SDL_JOYSTICK OFF CACHE BOOL "Build SDL3 joystick support" FORCE)
+set(SDL_JOYSTICK ON CACHE BOOL "Build SDL3 joystick/gamepad support" FORCE)
 set(SDL_HAPTIC OFF CACHE BOOL "Build SDL3 haptic support" FORCE)
 set(SDL_HIDAPI OFF CACHE BOOL "Build SDL3 HIDAPI support" FORCE)
 set(SDL_POWER OFF CACHE BOOL "Build SDL3 power support" FORCE)
@@ -164,9 +165,10 @@ endif()
 # Input and window platform services.
 add_library(MofaiInput STATIC
     Mofai/Input/Input.cpp
+    Mofai/Input/ActionMap.cpp
 )
 mofai_configure_target(MofaiInput)
-target_link_libraries(MofaiInput PUBLIC MofaiCore)
+target_link_libraries(MofaiInput PUBLIC MofaiCore MofaiMath)
 
 add_library(MofaiWindow STATIC
     Mofai/Window/Window.cpp
@@ -183,6 +185,7 @@ target_link_libraries(MofaiApplication PUBLIC MofaiCore MofaiInput MofaiWindow)
 
 # Asset identity, database, importer and registry.
 add_library(MofaiAssets STATIC
+    Mofai/Assets/ActionMapAsset.cpp
     Mofai/Assets/Asset.cpp
     Mofai/Assets/AssetCatalog.cpp
     Mofai/Assets/AssetDatabase.cpp
@@ -191,6 +194,7 @@ add_library(MofaiAssets STATIC
     Mofai/Assets/AssetRegistry.cpp
 )
 mofai_configure_target(MofaiAssets)
+target_link_libraries(MofaiAssets PUBLIC MofaiInput)
 
 # Project settings and lifecycle.
 add_library(MofaiProject STATIC
@@ -288,6 +292,8 @@ target_include_directories(MofaiResources PRIVATE
 # Bullet-backed physics.
 add_library(MofaiPhysics STATIC
     Mofai/Physics/PhysicsWorld.cpp
+    Mofai/Physics/BulletPhysicsBackend.cpp
+    Mofai/Physics/CharacterController.cpp
     Mofai/Physics/PhysicsDebug.cpp
 )
 mofai_configure_target(MofaiPhysics)
@@ -390,6 +396,7 @@ add_library(MofaiEditor STATIC
     Mofai/Editor/Editor.cpp
     Mofai/Editor/EditorCamera.cpp
     ${MF_EDITOR_ICON_SOURCE}
+    Mofai/Editor/ActionMapPanel.cpp
     Mofai/Editor/GamePanel.cpp
     Mofai/Editor/GameProcess.cpp
     Mofai/Editor/AssetTreePanel.cpp

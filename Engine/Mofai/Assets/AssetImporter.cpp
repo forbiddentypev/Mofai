@@ -1,5 +1,6 @@
 #include "AssetImporter.h"
 
+#include <Input/ActionMapFile.h>
 #include <Resources/MaterialFile.h>
 
 #include <algorithm>
@@ -104,6 +105,13 @@ namespace Mofai
         result = {};
         if (!ValidateAssetRelativePath(relativePath, error))
             return false;
+        if (type == AssetType::ActionMap)
+        {
+            ActionMapDefinition map;
+            if (!ReadActionMapFile(projectRoot / relativePath, map, error))
+                return false;
+            return true;
+        }
         if (type != AssetType::Material)
             return true;
         return ImportMaterial(projectRoot, relativePath, result, error);

@@ -29,6 +29,37 @@ namespace Mofai
         Extra2
     };
 
+    // Standard gamepad layout mapped from the first connected joystick/gamepad.
+    enum class GamepadButton : std::uint8_t
+    {
+        Unknown = 0,
+        A,
+        B,
+        X,
+        Y,
+        Back,
+        Guide,
+        Start,
+        LeftStick,
+        RightStick,
+        LeftShoulder,
+        RightShoulder,
+        DpadUp,
+        DpadDown,
+        DpadLeft,
+        DpadRight
+    };
+
+    enum class GamepadAxis : std::uint8_t
+    {
+        LeftX = 0,
+        LeftY,
+        RightX,
+        RightY,
+        LeftTrigger,
+        RightTrigger
+    };
+
     enum class EventType : std::uint8_t
     {
         None = 0,
@@ -41,7 +72,10 @@ namespace Mofai
         MouseMoved,
         MouseScrolled,
         MouseButtonPressed,
-        MouseButtonReleased
+        MouseButtonReleased,
+        GamepadButtonPressed,
+        GamepadButtonReleased,
+        GamepadAxisMoved
     };
 
     enum class EventCategory : std::uint32_t
@@ -52,7 +86,8 @@ namespace Mofai
         Keyboard = 1u << 2,
         Mouse = 1u << 3,
         MouseButton = 1u << 4,
-        Window = 1u << 5
+        Window = 1u << 5,
+        Gamepad = 1u << 6
     };
 
     constexpr EventCategory operator|(EventCategory left, EventCategory right) noexcept
@@ -263,5 +298,74 @@ namespace Mofai
         MouseButton m_Button;
         float m_X;
         float m_Y;
+    };
+
+    class GamepadButtonPressedEvent final : public Event
+    {
+    public:
+        explicit GamepadButtonPressedEvent(GamepadButton button) noexcept : m_Button(button) {}
+
+        [[nodiscard]] static constexpr EventType GetStaticType() noexcept
+        {
+            return EventType::GamepadButtonPressed;
+        }
+        [[nodiscard]] EventType GetEventType() const noexcept override { return GetStaticType(); }
+        [[nodiscard]] std::string_view GetName() const noexcept override
+        {
+            return "GamepadButtonPressed";
+        }
+        [[nodiscard]] EventCategory GetCategoryFlags() const noexcept override
+        {
+            return EventCategory::Input | EventCategory::Gamepad;
+        }
+        [[nodiscard]] GamepadButton GetButton() const noexcept { return m_Button; }
+
+    private:
+        GamepadButton m_Button;
+    };
+
+    class GamepadButtonReleasedEvent final : public Event
+    {
+    public:
+        explicit GamepadButtonReleasedEvent(GamepadButton button) noexcept : m_Button(button) {}
+
+        [[nodiscard]] static constexpr EventType GetStaticType() noexcept
+        {
+            return EventType::GamepadButtonReleased;
+        }
+        [[nodiscard]] EventType GetEventType() const noexcept override { return GetStaticType(); }
+        [[nodiscard]] std::string_view GetName() const noexcept override
+        {
+            return "GamepadButtonReleased";
+        }
+        [[nodiscard]] EventCategory GetCategoryFlags() const noexcept override
+        {
+            return EventCategory::Input | EventCategory::Gamepad;
+        }
+        [[nodiscard]] GamepadButton GetButton() const noexcept { return m_Button; }
+
+    private:
+        GamepadButton m_Button;
+    };
+
+    class GamepadAxisEvent final : public Event
+    {
+    public:
+        GamepadAxisEvent(GamepadAxis axis, float value) noexcept
+            : m_Axis(axis), m_Value(value) {}
+
+        [[nodiscard]] static constexpr EventType GetStaticType() noexcept { return EventType::GamepadAxisMoved; }
+        [[nodiscard]] EventType GetEventType() const noexcept override { return GetStaticType(); }
+        [[nodiscard]] std::string_view GetName() const noexcept override { return "GamepadAxis"; }
+        [[nodiscard]] EventCategory GetCategoryFlags() const noexcept override
+        {
+            return EventCategory::Input | EventCategory::Gamepad;
+        }
+        [[nodiscard]] GamepadAxis GetAxis() const noexcept { return m_Axis; }
+        [[nodiscard]] float GetValue() const noexcept { return m_Value; }
+
+    private:
+        GamepadAxis m_Axis;
+        float m_Value;
     };
 }

@@ -46,7 +46,7 @@ namespace Mofai
         [[nodiscard]] void* GetNativeHandle() noexcept;
 
         // Poll once per frame; events from SDL are placed in the shared engine queue.
-        static void PollEvents(
+        void PollEvents(
             EventQueue& eventQueue,
             NativeWindowEventCallback nativeEventCallback = nullptr,
             void* userData = nullptr);

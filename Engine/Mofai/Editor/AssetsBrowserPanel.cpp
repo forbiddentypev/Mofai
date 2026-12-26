@@ -64,6 +64,7 @@ namespace Mofai::Editor
                 case AssetType::Audio: return "Audio";
                 case AssetType::Font: return "Font";
                 case AssetType::Script: return "Script";
+                case AssetType::ActionMap: return "Action Map";
                 default: return "File";
             }
         }
@@ -1001,6 +1002,8 @@ namespace Mofai::Editor
                     ImGui::TextDisabled("Double-click to spawn in the active scene");
                 else if (record->Type == AssetType::Scene)
                     ImGui::TextDisabled("Double-click to open the scene");
+                else if (record->Type == AssetType::ActionMap)
+                    ImGui::TextDisabled("Double-click to open in Action Map");
                 else if (CodeEditorPanel::IsSupportedSourcePath(record->RelativePath))
                     ImGui::TextDisabled("Double-click to open source");
                 else
@@ -1021,6 +1024,8 @@ namespace Mofai::Editor
                 if (!context.Owner->SpawnModel(record->Id, &error))
                     context.Owner->AddConsoleMessage("Spawn model failed: " + error);
             }
+            if (doubleClicked && context.Owner && record->Type == AssetType::ActionMap)
+                context.Owner->OpenActionMapAsset(record->Id);
             if (doubleClicked && context.Owner &&
                 CodeEditorPanel::IsSupportedSourcePath(record->RelativePath))
             {

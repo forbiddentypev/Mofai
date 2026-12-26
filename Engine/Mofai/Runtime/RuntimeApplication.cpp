@@ -34,6 +34,21 @@ namespace Mofai
     ResourceManager& RuntimeApplication::GetResources() noexcept { return m_Impl->Runtime.GetResources(); }
     Renderer& RuntimeApplication::GetRenderer() noexcept { return m_Impl->Render; }
     PhysicsWorld& RuntimeApplication::GetPhysics() noexcept { return m_Impl->Runtime.GetPhysics(); }
+    ActionMapRuntime& RuntimeApplication::GetActionMaps() noexcept { return m_Impl->Runtime.GetActionMaps(); }
+    const ActionMapRuntime& RuntimeApplication::GetActionMaps() const noexcept { return m_Impl->Runtime.GetActionMaps(); }
+    CharacterController& RuntimeApplication::GetCharacterController() noexcept
+    {
+        return m_Impl->Runtime.GetCharacterController();
+    }
+    const CharacterController& RuntimeApplication::GetCharacterController() const noexcept
+    {
+        return m_Impl->Runtime.GetCharacterController();
+    }
+    bool RuntimeApplication::AddActionMapFromAsset(
+        const AssetId& actionMapAsset, int priority, bool enabled, std::string* error)
+    {
+        return m_Impl->Runtime.AddActionMapFromAsset(actionMapAsset, priority, enabled, error);
+    }
     const Project* RuntimeApplication::GetProject() const noexcept { return m_Impl->Projects.GetActiveProject(); }
 
     void RuntimeApplication::Fail(const std::string& error)
@@ -91,6 +106,7 @@ namespace Mofai
         if (!s.Runtime.Initialize(s.World, s.Render, project->GetAssetRegistry(), project->GetRoot(), s.Options, &error)) return false;
         s.Initialized = true;
         if (!OnGameStart(error)) return false;
+        if (!s.Runtime.GetPhysics().Sync(s.World, &error)) return false;
         s.Started = true;
         return true;
     }
@@ -101,6 +117,9 @@ namespace Mofai
         std::string error;
         if (!s.Initialized && !Initialize(error)) { Fail(error); return; }
         const float dt = std::clamp(delta.GetSeconds(), 0.0f, 0.25f);
+        // Action maps observe this frame's low-level Input before gameplay hooks run, so
+        // native game code can drive character controllers from the same public API.
+        s.Runtime.EvaluateActionMaps(GetInput());
         OnGameUpdate(dt);
         s.Accumulator += dt;
         while (s.Accumulator >= s.Options.FixedSeconds)

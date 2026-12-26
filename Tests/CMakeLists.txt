@@ -65,7 +65,7 @@ target_compile_definitions(MofaiGraphicsTests PRIVATE
 add_test(NAME MofaiGraphicsTests COMMAND MofaiGraphicsTests)
 set_tests_properties(MofaiGraphicsTests PROPERTIES SKIP_RETURN_CODE 4)
 
-add_executable(MofaiRuntimeTests RuntimeTests.cpp)
+add_executable(MofaiRuntimeTests RuntimeTests.cpp ActionMapTests.cpp GameplayPhysicsTests.cpp)
 target_link_libraries(MofaiRuntimeTests PRIVATE MofaiRuntime Catch2::Catch2WithMain)
 target_compile_definitions(MofaiRuntimeTests PRIVATE
     "MF_DEMO_PROJECT_DIR=\"${CMAKE_SOURCE_DIR}/Games/OrbitDemo/Project\""

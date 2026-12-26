@@ -3,6 +3,7 @@
 #include <Core/Events/Event.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <stdexcept>
@@ -27,10 +28,17 @@ namespace Mofai
         [[nodiscard]] bool IsMouseButtonDown(MouseButton button) const noexcept;
         [[nodiscard]] bool WasMouseButtonPressedThisFrame(MouseButton button) const noexcept;
         [[nodiscard]] bool WasMouseButtonReleasedThisFrame(MouseButton button) const noexcept;
+        [[nodiscard]] bool WasGamepadButtonPressedThisFrame(GamepadButton button) const noexcept;
+        [[nodiscard]] bool WasGamepadButtonReleasedThisFrame(GamepadButton button) const noexcept;
+        [[nodiscard]] bool IsGamepadButtonDown(GamepadButton button) const noexcept;
+        [[nodiscard]] float GetGamepadAxis(GamepadAxis axis) const noexcept;
         [[nodiscard]] float GetMouseX() const noexcept { return m_MouseX; }
         [[nodiscard]] float GetMouseY() const noexcept { return m_MouseY; }
+        [[nodiscard]] float GetMouseDeltaX() const noexcept { return m_MouseDeltaX; }
+        [[nodiscard]] float GetMouseDeltaY() const noexcept { return m_MouseDeltaY; }
         [[nodiscard]] float GetScrollXDelta() const noexcept { return m_ScrollXDelta; }
         [[nodiscard]] float GetScrollYDelta() const noexcept { return m_ScrollYDelta; }
+        [[nodiscard]] const std::string& GetTextInput() const noexcept { return m_TextInput; }
 
     private:
         std::unordered_set<KeyCode> m_PressedKeys;
@@ -39,10 +47,18 @@ namespace Mofai
         std::unordered_set<MouseButton> m_PressedMouseButtons;
         std::unordered_set<MouseButton> m_MouseButtonsPressedThisFrame;
         std::unordered_set<MouseButton> m_MouseButtonsReleasedThisFrame;
+        std::unordered_set<GamepadButton> m_PressedGamepadButtons;
+        std::unordered_set<GamepadButton> m_GamepadButtonsPressedThisFrame;
+        std::unordered_set<GamepadButton> m_GamepadButtonsReleasedThisFrame;
+        std::array<float, 6> m_GamepadAxes{};
         float m_MouseX = 0.0f;
         float m_MouseY = 0.0f;
+        float m_MouseDeltaX = 0.0f;
+        float m_MouseDeltaY = 0.0f;
         float m_ScrollXDelta = 0.0f;
         float m_ScrollYDelta = 0.0f;
+        bool m_HasMousePosition = false;
+        std::string m_TextInput;
     };
 
     class InputMapping

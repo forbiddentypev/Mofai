@@ -45,7 +45,7 @@ namespace Mofai
         while (m_Running)
         {
             m_Input.BeginFrame();
-            Window::PollEvents(m_EventQueue, [](const NativeWindowEvent& event, void* userData) {
+            m_Window.PollEvents(m_EventQueue, [](const NativeWindowEvent& event, void* userData) {
                 return static_cast<Application*>(userData)->OnNativeEvent(event);
             }, this);
             ProcessEvents();

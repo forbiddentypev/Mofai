@@ -4,6 +4,8 @@
 #include <Animation/Animation.h>
 #include <Audio/Audio.h>
 #include <Core/Logging/Logger.h>
+#include <Input/Input.h>
+#include <Assets/ActionMapAsset.h>
 #include <Scene/CameraUtils.h>
 
 #include <glm/gtc/matrix_inverse.hpp>
@@ -96,6 +98,9 @@ namespace Mofai
         std::map<std::uint64_t, Binding> Bindings;
         std::map<std::pair<std::uint64_t, std::uint32_t>, std::weak_ptr<GpuMesh>> Meshes;
         std::map<std::uint64_t, std::weak_ptr<GpuMaterial>> Materials;
+        ActionMapRuntime ActionMaps;
+        std::unique_ptr<CharacterController> Character;
+        std::map<AssetId, ResourceHandle> ColliderModels;
         bool AudioReady = false;
         bool WarnedMissingPrimaryCamera = false;
     };
@@ -104,6 +109,45 @@ namespace Mofai
     SceneRuntime::SceneRuntime() : m_Impl(std::make_unique<Impl>()) {}
     SceneRuntime::~SceneRuntime() { Shutdown(); }
     PhysicsWorld& SceneRuntime::GetPhysics() noexcept { return m_Impl->Physics; }
+    ActionMapRuntime& SceneRuntime::GetActionMaps() noexcept { return m_Impl->ActionMaps; }
+    const ActionMapRuntime& SceneRuntime::GetActionMaps() const noexcept { return m_Impl->ActionMaps; }
+    CharacterController& SceneRuntime::GetCharacterController() noexcept { return *m_Impl->Character; }
+    const CharacterController& SceneRuntime::GetCharacterController() const noexcept { return *m_Impl->Character; }
+
+    void SceneRuntime::EvaluateActionMaps(const Input& input)
+    {
+        if (m_Impl->ScenePtr)
+            m_Impl->ActionMaps.Evaluate(input);
+    }
+
+    bool SceneRuntime::AddActionMapFromAsset(
+        const AssetId& actionMapAsset,
+        int priority,
+        bool enabled,
+        std::string* error)
+    {
+        if (!m_Impl->ScenePtr)
+        {
+            if (error) *error = "Scene runtime is not initialized.";
+            return false;
+        }
+        const AssetRegistry* registry = m_Impl->Resources.GetAssetRegistry();
+        if (!registry || !registry->IsInitialized())
+        {
+            if (error) *error = "Scene runtime has no active asset registry.";
+            return false;
+        }
+        ActionMapDefinition definition;
+        if (!ReadActionMapAsset(*registry, actionMapAsset, definition, error))
+            return false;
+        if (!m_Impl->ActionMaps.AddMap(std::move(definition), priority, enabled))
+        {
+            if (error) *error = "Action map definition is invalid.";
+            return false;
+        }
+        if (error) error->clear();
+        return true;
+    }
     ParticleSystem& SceneRuntime::GetParticles() noexcept { return m_Impl->Particles; }
     NavigationGrid& SceneRuntime::GetNavigation() noexcept { return m_Impl->Navigation; }
     ResourceManager& SceneRuntime::GetResources() noexcept { return m_Impl->Resources; }
@@ -123,6 +167,53 @@ namespace Mofai
         if (std::filesystem::exists(navigationFile) && !s.Navigation.LoadFromFile(navigationFile, &message))
         { Shutdown(); if (error) *error = message; return false; }
         if (!s.Physics.Initialize({0,-9.81f,0}, &message)) { Shutdown(); if (error) *error = message; return false; }
+        s.Physics.SetMeshProvider([&s](const AssetId& asset, int meshIndex,
+            MeshColliderData& out, std::string* providerError) {
+            auto found = s.ColliderModels.find(asset);
+            if (found == s.ColliderModels.end())
+            {
+                std::string loadError;
+                ResourceHandle handle = s.Resources.LoadAsset<ModelData>(asset, &loadError);
+                if (!handle)
+                {
+                    if (providerError)
+                        *providerError = loadError.empty()
+                            ? "Could not load mesh collider model asset." : loadError;
+                    return false;
+                }
+                found = s.ColliderModels.emplace(asset, handle).first;
+            }
+            const ModelData* model = s.Resources.Get<ModelData>(found->second);
+            if (!model)
+            {
+                if (providerError) *providerError = "Mesh collider model asset is unavailable.";
+                return false;
+            }
+            if (meshIndex < 0 || static_cast<std::size_t>(meshIndex) >= model->Meshes.size())
+            {
+                if (providerError) *providerError = "Mesh collider mesh index is out of range.";
+                return false;
+            }
+            const MeshData& mesh = model->Meshes[static_cast<std::size_t>(meshIndex)];
+            if (!mesh.IsValid())
+            {
+                if (providerError) *providerError = "Mesh collider geometry is empty.";
+                return false;
+            }
+            out.Vertices.clear();
+            out.Vertices.reserve(mesh.Vertices.size());
+            for (const ResourceVertex& vertex : mesh.Vertices)
+                out.Vertices.push_back(vertex.Position);
+            out.Indices = mesh.Indices;
+            return true;
+        });
+        s.Character = std::make_unique<CharacterController>(s.Physics, *s.ScenePtr);
+        if (!s.Physics.Sync(*s.ScenePtr, &message))
+        {
+            Shutdown();
+            if (error) *error = message;
+            return false;
+        }
         if (options.Audio)
         {
             s.AudioReady = s.Audio.Initialize(&message);
@@ -139,7 +230,15 @@ namespace Mofai
         auto& s = *m_Impl;
         if (!s.ScenePtr) return;
         s.Audio.Shutdown(); s.AudioReady = false;
+        s.ActionMaps.ClearMaps();
+        s.Character.reset();
         s.Physics.Shutdown();
+        for (const auto& [asset, handle] : s.ColliderModels)
+        {
+            (void)asset;
+            (void)s.Resources.Release(handle);
+        }
+        s.ColliderModels.clear();
         ClearBindings();
         s.Resources.Shutdown();
         s.ScenePtr = nullptr; s.RendererPtr = nullptr;

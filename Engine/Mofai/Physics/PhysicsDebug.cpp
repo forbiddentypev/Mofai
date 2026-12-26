@@ -131,6 +131,15 @@ namespace Mofai
             case ColliderShape::Capsule:
                 BuildCapsuleLines(lines, worldTransform, body.Radius, body.Height);
                 break;
+            case ColliderShape::Plane:
+                // A 10x10 reference grid in the local XZ plane communicates orientation and position.
+                for (int line = -5; line <= 5; ++line)
+                {
+                    const float value = static_cast<float>(line);
+                    AddLine(lines, worldTransform, {-5.0f, 0.0f, value}, {5.0f, 0.0f, value});
+                    AddLine(lines, worldTransform, {value, 0.0f, -5.0f}, {value, 0.0f, 5.0f});
+                }
+                break;
             default:
                 break;
         }

@@ -40,6 +40,7 @@ namespace
 
         void OnUpdate(Mofai::TimeStep deltaTime) override
         {
+            m_Editor.SetInput(&GetInput());
             if (!m_Renderer.IsReady())
             {
                 std::string error;

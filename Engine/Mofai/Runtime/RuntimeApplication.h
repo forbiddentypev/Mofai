@@ -29,6 +29,15 @@ namespace Mofai
         [[nodiscard]] ResourceManager& GetResources() noexcept;
         [[nodiscard]] Renderer& GetRenderer() noexcept;
         [[nodiscard]] PhysicsWorld& GetPhysics() noexcept;
+        [[nodiscard]] ActionMapRuntime& GetActionMaps() noexcept;
+        [[nodiscard]] const ActionMapRuntime& GetActionMaps() const noexcept;
+        [[nodiscard]] CharacterController& GetCharacterController() noexcept;
+        [[nodiscard]] const CharacterController& GetCharacterController() const noexcept;
+        [[nodiscard]] bool AddActionMapFromAsset(
+            const AssetId& actionMapAsset,
+            int priority = 0,
+            bool enabled = true,
+            std::string* error = nullptr);
         [[nodiscard]] const Project* GetProject() const noexcept;
         bool LoadScene(const std::filesystem::path& relativePath, std::string* error = nullptr);
     protected:

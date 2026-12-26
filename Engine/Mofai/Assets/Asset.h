@@ -22,7 +22,8 @@ namespace Mofai
         Model,
         Audio,
         Font,
-        Script
+        Script,
+        ActionMap
     };
 
     [[nodiscard]] constexpr std::string_view AssetTypeToString(AssetType type) noexcept
@@ -38,6 +39,7 @@ namespace Mofai
             case AssetType::Audio: return "audio";
             case AssetType::Font: return "font";
             case AssetType::Script: return "script";
+            case AssetType::ActionMap: return "actionmap";
         }
         return "unknown";
     }
@@ -53,7 +55,8 @@ namespace Mofai
                  AssetType::Model,
                  AssetType::Audio,
                  AssetType::Font,
-                 AssetType::Script
+                 AssetType::Script,
+                 AssetType::ActionMap
              })
         {
             if (value == AssetTypeToString(type))

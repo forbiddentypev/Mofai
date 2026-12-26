@@ -2,6 +2,7 @@
 #include "MaterialAuthoring.h"
 
 #include <Runtime/RuntimeComponents.h>
+#include <Input/Input.h>
 #include <Scene/CameraUtils.h>
 #include <Project/ProjectLayout.h>
 #include <imgui.h>
@@ -27,7 +28,7 @@ namespace Mofai::Editor
         constexpr const char* LayoutSchemaVersion = "3";
         constexpr const char* LayoutVersionSuffix = ".version";
 
-        constexpr std::array<const char*, 13> PanelNames = {
+        constexpr std::array<const char*, 14> PanelNames = {
             "Viewport",
             "Game",
             "Hierarchy",
@@ -40,7 +41,8 @@ namespace Mofai::Editor
             "Navigation",
             "Terrain",
             "Project Settings",
-            "C++ Editor"
+            "C++ Editor",
+            "Action Map"
         };
 
         std::filesystem::path EnvironmentPath(const char* variable)
@@ -74,7 +76,8 @@ namespace Mofai::Editor
             &m_AudioMixerPanel,
             &m_ParticlePreviewPanel,
             &m_NavigationPanel,
-            &m_TerrainPanel
+            &m_TerrainPanel,
+            &m_ActionMapPanel
         }
     {
         m_ProjectSettingsPanel.SetOpen(false);
@@ -84,6 +87,7 @@ namespace Mofai::Editor
         m_TerrainPanel.SetOpen(false);
         // The Asset Tree is opt-in from the Panels menu; the Content Browser stays in the default workspace.
         m_AssetTreePanel.SetOpen(false);
+        m_ActionMapPanel.SetOpen(false);
     }
 
     Editor::~Editor()
@@ -249,6 +253,8 @@ namespace Mofai::Editor
         if (m_PlayState != PlayState::Playing) return;
         constexpr float fixed = 1.0f / 60.0f;
         const float dt = std::clamp(seconds, 0.0f, 0.25f);
+        if (m_Input)
+            m_PlayRuntime->EvaluateActionMaps(*m_Input);
         m_PlayAccumulator += dt;
         std::string error;
         while (m_PlayAccumulator >= fixed)
@@ -2515,6 +2521,23 @@ namespace Mofai::Editor
         return panel && panel->IsOpen();
     }
 
+    void Editor::OpenActionMapPanel(bool createNew) noexcept
+    {
+        const bool wasOpen = m_ActionMapPanel.IsOpen();
+        m_ActionMapPanel.SetOpen(true);
+        if (!wasOpen)
+            m_ActionMapPanel.RequestPanelRedock();
+        if (createNew)
+            m_ActionMapPanel.RequestNewActionMap();
+    }
+
+    void Editor::OpenActionMapAsset(const AssetId& actionMapAsset) noexcept
+    {
+        OpenActionMapPanel(false);
+        if (const AssetRegistry* registry = GetAssetRegistry())
+            m_ActionMapPanel.OpenAsset(*registry, actionMapAsset);
+    }
+
     void Editor::ResetLayout() noexcept
     {
         m_ResetLayoutRequested = true;
@@ -2534,6 +2557,8 @@ namespace Mofai::Editor
             if (panel == &m_ParticlePreviewPanel)
                 continue;
             if (panel == &m_NavigationPanel || panel == &m_TerrainPanel)
+                continue;
+            if (panel == &m_ActionMapPanel)
                 continue;
             restore(*panel);
         }
@@ -2567,6 +2592,7 @@ namespace Mofai::Editor
         ImGui::DockBuilderDockWindow("Asset Tree", rightTop);
         ImGui::DockBuilderDockWindow("Properties", rightBottom);
         ImGui::DockBuilderDockWindow("Project Settings", rightBottom);
+        ImGui::DockBuilderDockWindow("Action Map", rightBottom);
         ImGui::DockBuilderDockWindow("Viewport", centerTop);
         ImGui::DockBuilderDockWindow("Game", centerTop);
         ImGui::DockBuilderDockWindow("Particle Preview", centerTop);
@@ -2588,6 +2614,7 @@ namespace Mofai::Editor
         m_AssetTreePanel.SetPanelDockId(static_cast<unsigned int>(rightTop));
         m_InspectorPanel.SetPanelDockId(static_cast<unsigned int>(rightBottom));
         m_ProjectSettingsPanel.SetPanelDockId(static_cast<unsigned int>(rightBottom));
+        m_ActionMapPanel.SetPanelDockId(static_cast<unsigned int>(rightBottom));
         m_ConsolePanel.SetPanelDockId(m_CodeEditorDockId);
         m_AudioMixerPanel.SetPanelDockId(m_CodeEditorDockId);
         m_ParticlePreviewPanel.SetPanelDockId(m_GameDockId);
@@ -2642,6 +2669,10 @@ namespace Mofai::Editor
                     hub.SetVisible(true);
                 }
                 ImGui::Separator();
+                if (ImGui::MenuItem("Action Map"))
+                    OpenActionMapPanel(false);
+                if (ImGui::MenuItem("New Action Map..."))
+                    OpenActionMapPanel(true);
                 if (ImGui::MenuItem("Switch Project..."))
                     ShowProjectHub(true);
                 if (ImGui::MenuItem("Close Project", nullptr, false,
