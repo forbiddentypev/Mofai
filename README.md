@@ -36,7 +36,7 @@ Installed layout (using standard `GNUInstallDirs`, so `lib/` or `lib64/` matches
 
 - `bin/MofaiHeaderTool` — build-time reflection tool
 - `include/mofai/` — public engine/runtime headers (excluding Editor internals)
-- `include/mofai/Core/EngineVersionConfig.h` — generated engine version header (`0.1.0`)
+- `include/mofai/Core/EngineVersionConfig.h` — generated engine version header (`0.1.3`)
 - `include/mofai/third_party/glm/` — vendored GLM headers required by Mofai public headers
 - `lib/mofai/` (or `lib64/mofai/`) — precompiled `libMofaiRuntime.a` and its transitive static dependencies
 - `lib/cmake/Mofai/` (or `lib64/cmake/Mofai/`) — `MofaiConfig.cmake` and `MofaiConfigVersion.cmake` (`SameMinorVersion` compatibility)
@@ -94,9 +94,9 @@ Include `<Runtime/RuntimeApplication.h>` (or `<Runtime/Runtime.h>`) and subclass
 
 ### Engine version compatibility
 
-The Mofai engine version is defined once on the root `MofaiWorkspace` CMake project (`0.1.0`) and exposed to C++ via `<Core/EngineVersion.h>` (`Mofai::GetEngineVersionString()`).
+The Mofai engine version is defined once on the root `MofaiWorkspace` CMake project (`0.1.3`) and exposed to C++ via `<Core/EngineVersion.h>` (`Mofai::GetEngineVersionString()`).
 
-- Newly created and newly imported `.mofai` projects record `engine_version = 0.1.0`.
+- Newly created and newly imported `.mofai` projects record `engine_version = 0.1.3`.
 - Legacy `.mofai` files without `engine_version` still open normally with an informational warning and are **never** silently modified.
 - Opening a project whose recorded `engine_version` differs from the running engine is blocked until explicitly confirmed. In the Editor, Project Hub shows the recorded and running versions with **Open Anyway (Keep Recorded Version)** and **Cancel** — Mofai never silently migrates or overwrites a project's recorded version.
 - The **Project Settings** panel displays both the project's recorded `engine_version` and the running engine version.
@@ -109,7 +109,7 @@ The Mofai engine version is defined once on the root `MofaiWorkspace` CMake proj
 - **No display in headless/CI environments:** Run with `SDL_VIDEODRIVER=offscreen`.
 - **Read-only ccache in restricted environments:** Prefix commands with `CCACHE_DISABLE=1`.
 
-The default build includes SDL3, GLAD, the static `Mofai` library, `Sandbox`, and `OrbitDemo`. Engine sources are split into explicit per-subsystem CMake targets (for example `MofaiCore`, `MofaiRenderer`, `MofaiRuntime`, and `MofaiEditor`), each listing its own sources and linking only the dependencies it uses. Building an individual target such as `OrbitDemo`, `MofaiTests`, or `Sandbox` therefore compiles only the modules and third-party libraries in that target's dependency graph; `Mofai` remains a compatibility aggregate for the engine library. The Sandbox requests an OpenGL 3.3 core context and starts the Editor with an empty scene. On a normal launch the Project Hub is the first interface; once Create, Open, or Import succeeds the hub closes and is destroyed and the Editor workspace appears. Escape cancels an active viewport interaction or closes the application when the key is available to the application. The window close button also exits.
+The default build includes SDL3, GLAD, the static `Mofai` library, and `Sandbox`. Engine sources are split into explicit per-subsystem CMake targets (for example `MofaiCore`, `MofaiRenderer`, `MofaiRuntime`, and `MofaiEditor`), each listing its own sources and linking only the dependencies it uses. Building an individual target such as `MofaiTests`, or `Sandbox` therefore compiles only the modules and third-party libraries in that target's dependency graph; `Mofai` remains a compatibility aggregate for the engine library. The Sandbox requests an OpenGL 3.3 core context and starts the Editor with an empty scene. On a normal launch the Project Hub is the first interface; once Create, Open, or Import succeeds the hub closes and is destroyed and the Editor workspace appears. Escape cancels an active viewport interaction or closes the application when the key is available to the application. The window close button also exits.
 
 For headless graphics verification on Linux with a usable offscreen OpenGL driver run
 
@@ -117,36 +117,18 @@ For headless graphics verification on Linux with a usable offscreen OpenGL drive
 SDL_VIDEODRIVER=offscreen MF_REQUIRE_GRAPHICS_TEST=1 ctest --test-dir build --output-on-failure
 ```
 
-## Native runtime and Orbit Demo
+## Native runtime
 
-The runtime links through `MofaiRuntime` and does not require the Editor. Build
-and launch the included game from the repository root:
-
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-cmake --build build --target OrbitDemo --parallel
-./build/bin/RelWithDebInfo/OrbitDemo
-```
-
-Use WASD to move the player. The player falls onto the ground and plays a sound
-on contact. The beacon uses a skeletal animation. Pass a different `.mofai`
-project file (or a legacy `.art` file) as the first argument to open another
-project. For a finite smoke run, pass
-`--frames 120`. On Linux without a display or audio device, an available
-Mesa offscreen driver and OpenAL's null backend can be used:
-
-```sh
-SDL_VIDEODRIVER=offscreen ALSOFT_DRIVERS=null ./build/bin/RelWithDebInfo/OrbitDemo --frames 120
-```
+The runtime links through `MofaiRuntime` and does not require the Editor.
 
 ### Build a native game
 
-See [Games/OrbitDemo](Games/OrbitDemo) for the game entry point, project files,
-assets and CMake integration. A game subclasses `RuntimeApplication` from
-`<Runtime/Runtime.h>` and implements the start, frame, fixed-update, collision
-and stop hooks as needed. Link against `MofaiRuntime`. Create an empty
-project with `ProjectManager::CreateProject` or the Editor, add assets and a
-startup scene, and set the project path passed to the application.
+A game subclasses `RuntimeApplication` from `<Runtime/Runtime.h>` and
+implements the start, frame, fixed-update, collision and stop hooks as needed.
+Create an empty project with `ProjectManager::CreateProject` or the Editor, add
+assets and a startup scene, and pass the project path to the application. On
+Linux without a display or audio device, set `SDL_VIDEODRIVER=offscreen` and
+`ALSOFT_DRIVERS=null`.
 
 ## Action Maps, character movement, and gameplay physics
 
@@ -220,18 +202,8 @@ is `Height + 2 * Radius`. At the architecture level, `PhysicsWorld` is Mofai's
 public API and Bullet sits behind the internal `PhysicsBackend` boundary in
 `Physics/PhysicsBackend.h` and `BulletPhysicsBackend.cpp`.
 
-The demo also builds independently against this checkout:
-
-```sh
-cmake -S Games/OrbitDemo -B build-orbit -DMF_ROOT="$PWD"
-cmake --build build-orbit --target OrbitDemo --parallel
-./build-orbit/OrbitDemo
-```
-
-For a separate game, adapt the demo CMake file and provide the Mofai checkout
-as `MF_ROOT`. The demo copies its project assets beside the executable on
-build. OpenAL requires a working device unless the null backend is selected
-for testing. Runtime scene formats and ownership are described in the
+OpenAL requires a working device unless the null backend is selected. Runtime
+scene formats and ownership are described in the
 [architecture guide](Docs/Architecture/Architecture.md#native-runtime-v01).
 
 ## Editor Play Mode

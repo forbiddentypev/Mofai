@@ -144,8 +144,7 @@ namespace Mofai
                 glEnable(GL_CULL_FACE);
             else
                 glDisable(GL_CULL_FACE);
-            glPolygonMode(GL_FRONT, state.PolygonMode[0]);
-            glPolygonMode(GL_BACK, state.PolygonMode[1]);
+            glPolygonMode(GL_FRONT_AND_BACK, static_cast<GLenum>(state.PolygonMode[0]));
             if (state.PolygonOffsetFill)
                 glEnable(GL_POLYGON_OFFSET_FILL);
             else

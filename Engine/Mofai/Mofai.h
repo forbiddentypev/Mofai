@@ -10,8 +10,10 @@
 // ECS
 #include "ECS/ECS.h"
 
-// Editor
+// Editor (source builds only; the installed Runtime SDK does not include it)
+#if __has_include("Editor/Editor.h")
 #include "Editor/Editor.h"
+#endif
 
 // Graphics
 #include "Graphics/Graphics.h"
