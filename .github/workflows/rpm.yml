@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fedora: [44, 45]
+        fedora: [43, 44, 45]
     container: fedora:${{ matrix.fedora }}
     steps:
       - name: Install packaging tools
@@ -84,7 +84,7 @@ jobs:
           key=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')
           mkdir -p site
           gpg --armor --export "$key" > site/RPM-GPG-KEY-mofai
-          for release in 44 45; do
+          for release in 43 44 45; do
             repo="site/fedora/$release/x86_64"
             mkdir -p "$repo"
             find "artifacts/rpms-fedora-$release" -name '*.rpm' ! -name '*.src.rpm' -exec cp {} "$repo" \;
