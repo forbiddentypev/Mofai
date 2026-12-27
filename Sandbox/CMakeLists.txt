@@ -37,3 +37,18 @@ target_compile_definitions(Sandbox PRIVATE
 if (MSVC)
     target_compile_options(Sandbox PRIVATE /utf-8)
 endif()
+
+# Install the Editor (the Sandbox application) as `mofai-editor`. Used by packaging.
+option(MOFAI_INSTALL_EDITOR "Install the Mofai Editor executable and menu entry" OFF)
+if(MOFAI_INSTALL_EDITOR)
+    include(GNUInstallDirs)
+    install(PROGRAMS $<TARGET_FILE:Sandbox>
+        DESTINATION "${CMAKE_INSTALL_BINDIR}"
+        RENAME mofai-editor
+    )
+    if(UNIX AND NOT APPLE)
+        install(FILES "${CMAKE_SOURCE_DIR}/packaging/mofai-editor.desktop"
+            DESTINATION "${CMAKE_INSTALL_DATADIR}/applications"
+        )
+    endif()
+endif()

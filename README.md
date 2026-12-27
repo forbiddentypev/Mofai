@@ -43,7 +43,7 @@ Installed layout (using standard `GNUInstallDirs`, so `lib/` or `lib64/` matches
 
 The installed SDK is relocatable: you can move the entire prefix directory to another location and `find_package(Mofai REQUIRED)` will continue to work. Source builds also generate a build-tree config at `build/cmake/Mofai/MofaiConfig.cmake` so game projects can build directly against a checkout without copying static libraries.
 
-> **Distribution note:** Native OS installers, RPM/DEB packages, Editor binary installation, and multi-version download/management are planned but not yet implemented.
+> **Distribution note:** Fedora RPM packaging is described in [packaging/README.md](packaging/README.md). Other native installers, DEB packages and multi-version management are not yet implemented.
 
 ### Build a standalone C++ game with the SDK
 
@@ -464,3 +464,8 @@ Current limitations:
 The presence of a subsystem header does not mean that subsystem is implemented.
 
 For detailed design principles, subsystem boundaries, and development status, see [Architecture.md](Docs/Architecture/Architecture.md).
+
+## License
+
+Mofai is licensed under the [Apache License 2.0](LICENSE). Bundled third-party
+libraries keep their own licenses.

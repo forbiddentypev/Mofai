@@ -1,0 +1,111 @@
+name: Fedora RPM repository
+
+on:
+  push:
+    branches: [main, "packaging/**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        fedora: [44, 45]
+    container: fedora:${{ matrix.fedora }}
+    steps:
+      - name: Install packaging tools
+        run: dnf -y install git tar gzip rpm-build 'dnf5-command(builddep)'
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Build RPMs
+        run: |
+          git config --global --add safe.directory '*'
+          version=$(packaging/rpm/make-source.sh "$PWD/rpmbuild/SOURCES")
+          dnf -y builddep -D "mofai_version $version" packaging/rpm/mofai.spec
+          rpmbuild -ba packaging/rpm/mofai.spec \
+            --define "_topdir $PWD/rpmbuild" \
+            --define "mofai_version $version" \
+            --define "mofai_release $GITHUB_RUN_NUMBER"
+
+      - name: Install and test the RPMs
+        run: |
+          dnf -y install rpmbuild/RPMS/*/mofai-editor-[0-9]*.rpm rpmbuild/RPMS/*/mofai-devel-[0-9]*.rpm \
+            xorg-x11-server-Xvfb xorg-x11-xauth
+          cmake -S packaging/smoke-test -B /tmp/smoke
+          cmake --build /tmp/smoke
+          status=0
+          HOME=/tmp/home SDL_VIDEODRIVER=offscreen ALSOFT_DRIVERS=null \
+            timeout 10 xvfb-run -a mofai-editor || status=$?
+          # 124 means the editor was still running when the timeout stopped it.
+          test "$status" -eq 124
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rpms-fedora-${{ matrix.fedora }}
+          path: |
+            rpmbuild/RPMS/*/*.rpm
+            rpmbuild/SRPMS/*.rpm
+
+  publish:
+    # Only version tags publish to the public repository.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    container: fedora:45
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Install repository tools
+        run: dnf -y install createrepo_c rpm-sign gnupg2 tar gzip
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Sign packages and create the repository
+        env:
+          GPG_KEY: ${{ secrets.RPM_GPG_PRIVATE_KEY }}
+        run: |
+          test -n "$GPG_KEY" || { echo "Set the RPM_GPG_PRIVATE_KEY secret."; exit 1; }
+          echo "$GPG_KEY" | gpg --batch --import
+          key=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')
+          mkdir -p site
+          gpg --armor --export "$key" > site/RPM-GPG-KEY-mofai
+          for release in 44 45; do
+            repo="site/fedora/$release/x86_64"
+            mkdir -p "$repo"
+            find "artifacts/rpms-fedora-$release" -name '*.rpm' ! -name '*.src.rpm' -exec cp {} "$repo" \;
+            rpm --define "_gpg_name $key" --addsign "$repo"/*.rpm
+            createrepo_c "$repo"
+            gpg --batch --yes --local-user "$key" --armor --detach-sign "$repo/repodata/repomd.xml"
+          done
+          base="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
+          cat > site/mofai.repo <<REPO
+          [mofai]
+          name=Mofai for Fedora \$releasever
+          baseurl=$base/fedora/\$releasever/\$basearch/
+          enabled=1
+          gpgcheck=1
+          repo_gpgcheck=1
+          gpgkey=$base/RPM-GPG-KEY-mofai
+          REPO
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4
