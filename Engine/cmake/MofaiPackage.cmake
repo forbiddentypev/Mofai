@@ -15,6 +15,9 @@ set(MOFAI_RUNTIME_DEP_TARGETS
     BulletCollision
     LinearMath
     MofaiParticles
+    MofaiTerrain
+    MofaiReflection
+    MofaiScripting
     MofaiProject
     MofaiRenderer
     MofaiGraphics

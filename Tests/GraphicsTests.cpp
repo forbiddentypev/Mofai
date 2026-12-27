@@ -777,6 +777,9 @@ TEST_CASE("Editor viewport renders the scene with same-frame camera input and re
     const auto oldView = viewportView;
     REQUIRE(SDL_SetWindowSize(
         static_cast<SDL_Window*>(window.GetNativeHandle()), 960, 680));
+    // Window resizing is asynchronous on some video drivers.
+    (void)SDL_SyncWindow(static_cast<SDL_Window*>(window.GetNativeHandle()));
+    SDL_PumpEvents();
     REQUIRE(ui.BeginFrame());
     REQUIRE(renderer.BeginFrame(clearColor));
     editor.PrepareFrame(ui);
