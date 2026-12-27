@@ -216,7 +216,8 @@ void main() {}
 
     bool Renderer::DrawDirectionalShadows(
         RenderTargetHandle target, const Scene& scene,
-        const Math::Matrix4& lightView, const Math::Matrix4& lightProjection) noexcept
+        const Math::Matrix4& lightView, const Math::Matrix4& lightProjection,
+        const std::vector<Entity>* hiddenEntities) noexcept
     {
         RenderTargetView view;
         if (!GetShadowMapView(target, view) || !m_Impl->ShadowShader ||
@@ -225,6 +226,8 @@ void main() {}
         bool succeeded = true;
         scene.GetRegistry().Each<Transform, MeshRenderer>(
             [&](Entity entity, const Transform&, const MeshRenderer& mesh) {
+                if (hiddenEntities && std::find(hiddenEntities->begin(), hiddenEntities->end(), entity) != hiddenEntities->end())
+                    return;
                 if (!mesh.Visible || !mesh.CastShadows || !m_Impl->Device.HasMesh(mesh.Mesh))
                     return;
                 if (mesh.Material)
@@ -593,10 +596,15 @@ void main() {}
         const Scene& scene,
         const Math::Matrix4& view,
         const Math::Matrix4& projection,
-        const SceneDrawSettings& settings) noexcept
+        const SceneDrawSettings& settings,
+        bool wireframe,
+        const std::vector<Entity>* hiddenEntities) noexcept
     {
         if (!IsReady())
             return 0;
+        const auto hidden = [hiddenEntities](Entity entity) {
+            return hiddenEntities && std::find(hiddenEntities->begin(), hiddenEntities->end(), entity) != hiddenEntities->end();
+        };
         struct DrawEntry
         {
             const Impl::Material* Resource = nullptr;
@@ -608,6 +616,7 @@ void main() {}
         std::vector<DrawEntry> transparent;
         const auto& registry = scene.GetRegistry();
         registry.Each<Transform, MeshRenderer>([&](Entity entity, const Transform&, const MeshRenderer& renderer) {
+            if (hidden(entity)) return;
             if (!renderer.Visible || !m_Impl->Device.HasMesh(renderer.Mesh) || !renderer.Material)
             {
                 ++m_Impl->Statistics.SkippedDraws;
@@ -654,9 +663,12 @@ void main() {}
                     .CullBackFace = false,
                     .PolygonOffset = false,
                     .PolygonOffsetFactor = 0.0f,
-                    .PolygonOffsetUnits = 0.0f
+                    .PolygonOffsetUnits = 0.0f,
+                    .Wireframe = wireframe
                 }
-                : DrawState{};
+                : DrawState{
+                    .Wireframe = wireframe
+                };
             if (m_Impl->Device.DrawMesh(
                     entry.Mesh, resource.Shader, materialState, entry.Model, view, projection,
                     state, settings))

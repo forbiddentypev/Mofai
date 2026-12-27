@@ -2,9 +2,11 @@
 #include "Editor.h"
 #include "EditorDock.h"
 #include "EditorSelection.h"
+#include "EditorTheme.h"
 #include "ViewportController.h"
 
 #include <imgui.h>
+#include <Runtime/RuntimeComponents.h>
 
 #include <algorithm>
 #include <cctype>
@@ -363,6 +365,13 @@ namespace Mofai::Editor
         const bool isSceneInstance = registry.Has<SceneInstanceComponent>(entity);
         const std::string displayName = GetEntityDisplayName(scene, entity);
         const std::string label = isSceneInstance ? displayName + " [Instance]" : displayName;
+        UiIcon entityIcon = UiIcon::Hierarchy;
+        if (isSceneInstance)
+            entityIcon = UiIcon::FolderOpen;
+        else if (registry.Has<CameraComponent>(entity))
+            entityIcon = UiIcon::Camera;
+        else if (registry.Has<RenderableComponent>(entity))
+            entityIcon = UiIcon::Cube;
         ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow;
         if (leaf)
             flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
@@ -374,8 +383,17 @@ namespace Mofai::Editor
         ImGui::PushID(static_cast<int>(entity.GetIndex()));
         if (isSceneInstance)
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.72f, 0.35f, 1.0f));
-        const bool open = ImGui::TreeNodeEx("##entity", flags, "%s", label.c_str());
-        if (isSceneInstance)
+        else if (context.Owner && !context.Owner->IsEntityVisible(entity))
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.48f, 0.50f, 0.54f, 1.0f));
+        const bool open = ImGui::TreeNodeEx("##entity", flags, "   %s", label.c_str());
+        const ImVec2 rowMin = ImGui::GetItemRectMin();
+        const ImVec2 rowMax = ImGui::GetItemRectMax();
+        const ImVec2 iconMin{rowMin.x + ImGui::GetTreeNodeToLabelSpacing() + 2.0f,
+            rowMin.y + (rowMax.y - rowMin.y - 13.0f) * 0.5f};
+        DrawUiIcon(ImGui::GetWindowDrawList(), entityIcon, iconMin,
+            ImVec2(iconMin.x + 13.0f, iconMin.y + 13.0f),
+            ColorU32FromHex(isSceneInstance ? EditorColors::AccentOrange : EditorColors::TextSecondary));
+        if (isSceneInstance || (context.Owner && !context.Owner->IsEntityVisible(entity)))
             ImGui::PopStyleColor();
         if (ImGui::IsItemHovered())
         {
@@ -568,6 +586,15 @@ namespace Mofai::Editor
                 destroyed = !scene.GetRegistry().IsAlive(entity);
             }
             ImGui::EndPopup();
+        }
+
+        if (context.Owner)
+        {
+            const bool visible = context.Owner->IsEntityVisible(entity);
+            ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 23.0f);
+            if (IconButton("##entity_visibility", visible ? UiIcon::Eye : UiIcon::EyeOff,
+                    ImVec2(19.0f, 19.0f), false, visible ? "Hide entity in viewport" : "Show entity in viewport"))
+                context.Owner->SetEntityVisible(entity, !visible);
         }
 
         if (destroyed)

@@ -95,6 +95,14 @@ namespace Mofai::Editor
             m_FlySpeed = speed;
     }
 
+    void EditorCamera::SetVerticalFovDegrees(float degrees) noexcept
+    {
+        if (!std::isfinite(degrees))
+            return;
+        m_VerticalFovDegrees = std::clamp(degrees, 15.0f, 120.0f);
+        ApplyProjection();
+    }
+
     void EditorCamera::SetViewportSize(float width, float height) noexcept
     {
         if (!IsValidViewportSize(width, height))

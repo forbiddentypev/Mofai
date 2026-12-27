@@ -2147,3 +2147,42 @@ TEST_CASE("Object Creation window switches categories and handles inline errors 
     REQUIRE_FALSE(editor.IsObjectCreationWindowOpen());
     std::filesystem::remove_all(root);
 }
+
+TEST_CASE("Scene documents keep separate scene state, selection, and undo histories")
+{
+    Mofai::Scene first;
+    Mofai::Editor::Editor editor;
+    editor.SetActiveScene(&first);
+    REQUIRE(editor.GetSceneDocumentCount() == 1);
+    REQUIRE(editor.CreateEmptyEntity());
+    const auto firstEntity = editor.GetSelection();
+    REQUIRE(firstEntity);
+    REQUIRE(editor.IsSceneDocumentModified(0));
+    REQUIRE(editor.CanUndo());
+    editor.SetEntityVisible(firstEntity, false);
+    REQUIRE_FALSE(editor.IsEntityVisible(firstEntity));
+
+    REQUIRE(editor.NewScene());
+    REQUIRE(editor.GetSceneDocumentCount() == 2);
+    REQUIRE(editor.GetActiveScene() != &first);
+    REQUIRE(editor.GetActiveScene()->GetEntities().empty());
+    REQUIRE(editor.IsEntityVisible(firstEntity));
+    REQUIRE_FALSE(editor.CanUndo());
+    REQUIRE(editor.CreateEmptyEntity());
+    const auto secondEntity = editor.GetSelection();
+    REQUIRE(secondEntity);
+    REQUIRE(editor.GetActiveScene()->GetEntities().size() == 1);
+    REQUIRE(editor.CanUndo());
+
+    REQUIRE(editor.SwitchToSceneDocument(0));
+    REQUIRE(editor.GetActiveScene() == &first);
+    REQUIRE(editor.GetSelection() == firstEntity);
+    REQUIRE_FALSE(editor.IsEntityVisible(firstEntity));
+    REQUIRE(editor.CanUndo());
+    REQUIRE(editor.GetActiveScene()->GetEntities().size() == 1);
+    REQUIRE_FALSE(editor.CloseSceneDocument(0));
+    REQUIRE(editor.CloseSceneDocument(0, true));
+    REQUIRE(editor.GetSceneDocumentCount() == 1);
+    REQUIRE(editor.GetActiveScene()->GetEntities().size() == 1);
+    REQUIRE(editor.CanUndo());
+}

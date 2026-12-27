@@ -977,7 +977,8 @@ void main() { FragColor = v_Color * u_Tint; }
         const std::vector<Entity>* selections,
         bool physicsDebug,
         bool showCameraVisualization,
-        float cameraAspectRatio) noexcept
+        float cameraAspectRatio,
+        const std::vector<Entity>* hiddenEntities) noexcept
     {
         if (error)
             error->clear();
@@ -992,8 +993,10 @@ void main() { FragColor = v_Color * u_Tint; }
             return false;
         }
         const EditorCamera& camera = controller.GetCamera();
+        const bool litMode = m_RenderMode == ViewportRenderMode::Lit;
+        const bool wireframeMode = m_RenderMode == ViewportRenderMode::Wireframe;
         SceneDrawSettings lighting;
-        if (m_EnvironmentReady)
+        if (m_EnvironmentReady && litMode)
         {
             lighting.Enabled = true;
             lighting.AmbientColor = m_Settings.AmbientColor;
@@ -1001,7 +1004,7 @@ void main() { FragColor = v_Color * u_Tint; }
             lighting.DirectionalColor = m_Settings.SunColor;
             lighting.ShadowBias = m_Settings.ShadowBias;
             lighting.ShadowStrength = m_Settings.ShadowStrength;
-            if (scene && m_ShadowMap)
+            if (m_ShadowsEnabled && scene && m_ShadowMap)
             {
                 const float extent = m_Settings.ShadowExtent;
                 const Math::Vector3 center = camera.GetPivot();
@@ -1012,7 +1015,7 @@ void main() { FragColor = v_Color * u_Tint; }
                 const auto lightProjection = glm::ortho(
                     -extent, extent, -extent, extent, 0.1f, 4.0f * extent);
                 lighting.ShadowMatrix = lightProjection * lightView;
-                if (!renderer.DrawDirectionalShadows(m_ShadowMap, *scene, lightView, lightProjection))
+                if (!renderer.DrawDirectionalShadows(m_ShadowMap, *scene, lightView, lightProjection, hiddenEntities))
                 {
                     SetError(error, "Could not render the viewport directional shadow map before the scene target.");
                     return false;
@@ -1068,8 +1071,8 @@ void main() { FragColor = v_Color * u_Tint; }
 
         if (m_EnvironmentReady)
         {
-            // Pass order: sky (depth off/write off) -> opaque scene -> ground -> grid.
-            if (!renderer.DrawMesh(
+            // Pass order: sky (depth off/write off) -> scene -> ground -> grid.
+            if (m_ShowSky && !renderer.DrawMesh(
                     m_FullscreenMesh, m_SkyMaterial, identity, view, projection,
                     DrawState{false, false, false}))
             {
@@ -1077,9 +1080,9 @@ void main() { FragColor = v_Color * u_Tint; }
             }
             if (drawSucceeded && scene)
             {
-                (void)renderer.DrawScene(*scene, view, projection, lighting);
+                (void)renderer.DrawScene(*scene, view, projection, lighting, wireframeMode, hiddenEntities);
             }
-            if (drawSucceeded && !renderer.DrawMesh(
+            if (drawSucceeded && m_ShowGround && !renderer.DrawMesh(
                     m_GroundMesh, m_GroundMaterial, identity, view, projection,
                     DrawState{
                         .DepthTest = true,
@@ -1088,12 +1091,13 @@ void main() { FragColor = v_Color * u_Tint; }
                         .CullBackFace = false,
                         .PolygonOffset = true,
                         .PolygonOffsetFactor = 1.0f,
-                        .PolygonOffsetUnits = 1.0f
+                        .PolygonOffsetUnits = 1.0f,
+                        .Wireframe = wireframeMode
                     }, lighting))
             {
                 failRender("Could not draw the viewport ground pass.");
             }
-            if (drawSucceeded && !renderer.DrawMesh(
+            if (drawSucceeded && m_ShowGrid && !renderer.DrawMesh(
                     m_FullscreenMesh, m_GridMaterial, identity, view, projection,
                     DrawState{
                         .DepthTest = true,
@@ -1111,7 +1115,7 @@ void main() { FragColor = v_Color * u_Tint; }
         else if (scene)
         {
             // Fallback when environment resources failed to initialize.
-            (void)renderer.DrawScene(*scene, view, projection);
+            (void)renderer.DrawScene(*scene, view, projection, SceneDrawSettings{}, wireframeMode, hiddenEntities);
         }
 
         if (drawSucceeded && scene && physicsDebug && !DrawPhysicsDebug(renderer, *scene, view, projection))

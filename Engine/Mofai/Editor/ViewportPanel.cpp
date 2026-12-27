@@ -83,61 +83,27 @@ namespace Mofai::Editor
     {
         if (context.Viewport)
         {
-            const auto tool = context.Viewport->GetGizmoTool();
-            if (ImGui::Button(tool == GizmoTool::Translate ? "[Translate]" : "Translate"))
-                context.Viewport->SetGizmoTool(GizmoTool::Translate);
-            ImGui::SetItemTooltip("Translate (W)");
-            ImGui::SameLine();
-            if (ImGui::Button(tool == GizmoTool::Rotate ? "[Rotate]" : "Rotate"))
-                context.Viewport->SetGizmoTool(GizmoTool::Rotate);
-            ImGui::SetItemTooltip("Rotate (E)");
-            ImGui::SameLine();
-            if (ImGui::Button(tool == GizmoTool::Scale ? "[Scale]" : "Scale"))
-                context.Viewport->SetGizmoTool(GizmoTool::Scale);
-            ImGui::SetItemTooltip("Scale (R)");
-            ImGui::SameLine();
-            const bool world = context.Viewport->GetGizmoSpace() == GizmoSpace::World;
-            if (ImGui::Button(world ? "World" : "Local"))
-                context.Viewport->SetGizmoSpace(world ? GizmoSpace::Local : GizmoSpace::World);
-            ImGui::SetItemTooltip("Toggle transform space (X)");
-            ImGui::SameLine();
-            TransformSnapSettings snap = context.Viewport->GetSnapSettings();
-            bool snapChanged = false;
-            if (ImGui::Button(snap.Enabled ? "[Snap]" : "Snap"))
-            {
-                snap.Enabled = !snap.Enabled;
-                snapChanged = true;
-            }
-            ImGui::SetItemTooltip("Toggle transform snapping");
-            ImGui::SameLine();
-            ImGui::SetNextItemWidth(58.0f);
-            if (ImGui::DragFloat("##SnapMove", &snap.TranslationStep, 0.05f, 0.01f, 1000.0f, "%.2f"))
-                snapChanged = true;
-            ImGui::SetItemTooltip("Translation snap step");
-            ImGui::SameLine();
-            ImGui::SetNextItemWidth(58.0f);
-            if (ImGui::DragFloat("##SnapRotate", &snap.RotationStepDegrees, 0.5f, 0.1f, 180.0f, "%.1f"))
-                snapChanged = true;
-            ImGui::SetItemTooltip("Rotation snap step (degrees)");
-            ImGui::SameLine();
-            ImGui::SetNextItemWidth(58.0f);
-            if (ImGui::DragFloat("##SnapScale", &snap.ScaleStep, 0.01f, 0.01f, 100.0f, "%.2f"))
-                snapChanged = true;
-            ImGui::SetItemTooltip("Scale snap step");
-            if (snapChanged)
-                context.Viewport->SetSnapSettings(snap);
-            ImGui::SameLine();
             if (context.Owner)
             {
-                const bool debugVisible = context.Owner->IsPhysicsDebugVisible();
-                if (ImGui::Button(debugVisible ? "[Physics Debug]" : "Physics Debug"))
-                    context.Owner->SetPhysicsDebugVisible(!debugVisible);
-                ImGui::SetItemTooltip("Toggle collider wireframes in the viewport.");
+                const char* modes[] = {"Lit", "Unlit", "Wireframe"};
+                int mode = static_cast<int>(context.Owner->GetViewportRenderMode());
+                ImGui::SetNextItemWidth(110.0f);
+                if (ImGui::Combo("##ViewportRenderMode", &mode, modes, 3))
+                    context.Owner->SetViewportRenderMode(static_cast<ViewportRenderMode>(mode));
                 ImGui::SameLine();
-                const bool previewVisible = context.Owner->IsCameraPreviewVisible();
-                if (ImGui::Button(previewVisible ? "[Camera Preview]" : "Camera Preview"))
-                    context.Owner->SetCameraPreviewVisible(!previewVisible);
-                ImGui::SetItemTooltip("Show a picture-in-picture preview of the selected Camera3D.");
+                bool shadows = context.Owner->AreViewportShadowsEnabled();
+                if (ImGui::Checkbox("Shadows", &shadows)) context.Owner->SetViewportShadowsEnabled(shadows);
+                ImGui::SameLine();
+                bool grid = context.Owner->IsViewportGridVisible();
+                if (ImGui::Checkbox("Grid", &grid)) context.Owner->SetViewportGridVisible(grid);
+                ImGui::SameLine();
+                bool sky = context.Owner->IsViewportSkyVisible();
+                if (ImGui::Checkbox("Sky", &sky)) context.Owner->SetViewportSkyVisible(sky);
+                ImGui::SameLine();
+                float fov = context.Owner->GetViewportFovDegrees();
+                ImGui::SetNextItemWidth(92.0f);
+                if (ImGui::DragFloat("FOV", &fov, 0.25f, 15.0f, 120.0f, "%.0f°"))
+                    context.Owner->SetViewportFovDegrees(fov);
             }
             ImGui::NewLine();
             const bool perspective = context.Viewport->GetCamera().GetProjectionType() ==

@@ -1564,3 +1564,18 @@ runtime loads the Primary Scene and renders through its Primary Camera.
   assets while generating `export_manifest.json` and reporting missing startup
   scenes or build artifacts. `ProductionPanel` exposes both build and export
   stages clearly.
+# Editor scene documents
+
+The editor maintains one `SceneDocument` per open scene tab. Each document owns a
+separate `Scene` (or, for the host-provided initial scene, a non-owning scene
+reference), file path, saved snapshot, selection, viewport camera and display
+settings, visibility overrides, and undo/redo history. Switching tabs stores the active editor state and binds the editor's
+scene-facing panels to the selected document. Scene instances remain serialized
+entities inside a document and do not participate in document ownership.
+Viewport visibility overrides are stored per document and filter that document's
+editor draw list; they do not alter runtime scene data or other open documents.
+
+Saving writes only the active document. The document's saved snapshot is updated
+after a successful save; a snapshot comparison drives its modified marker and
+close prompt. A document close operates on its own vector entry and restores the
+next open document without clearing another scene's registry or history.

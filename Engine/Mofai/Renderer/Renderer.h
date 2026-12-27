@@ -13,10 +13,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <vector>
 
 namespace Mofai
 {
     class Scene;
+    class Entity;
 
     using RenderColor = GraphicsColor;
 
@@ -114,7 +116,8 @@ namespace Mofai
         // Executes a depth-only pass before any other render target is begun.
         [[nodiscard]] bool DrawDirectionalShadows(
             RenderTargetHandle target, const Scene& scene,
-            const Math::Matrix4& lightView, const Math::Matrix4& lightProjection) noexcept;
+            const Math::Matrix4& lightView, const Math::Matrix4& lightProjection,
+            const std::vector<Entity>* hiddenEntities = nullptr) noexcept;
         [[nodiscard]] bool CreateMesh(
             std::span<const RenderVertex> vertices,
             std::span<const std::uint32_t> indices,
@@ -185,7 +188,9 @@ namespace Mofai
             const Scene& scene,
             const Math::Matrix4& view,
             const Math::Matrix4& projection,
-            const SceneDrawSettings& settings = {}) noexcept;
+            const SceneDrawSettings& settings = {},
+            bool wireframe = false,
+            const std::vector<Entity>* hiddenEntities = nullptr) noexcept;
         // Applies exposure, tone mapping, saturation, vignette and gamma encoding from a color
         // render target to another render target. Both targets must be idle and distinct.
         [[nodiscard]] bool PostProcess(

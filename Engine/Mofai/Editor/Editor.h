@@ -50,6 +50,10 @@ namespace Mofai
 
 namespace Mofai::Editor
 {
+}
+
+namespace Mofai::Editor
+{
     enum class PlayState { Editing, Playing, Paused };
 
     enum class FocusedEditorPanel
@@ -80,6 +84,46 @@ namespace Mofai::Editor
         void SetActiveScene(Scene* scene) noexcept;
         [[nodiscard]] PlayState GetPlayState() const noexcept { return m_PlayState; }
         [[nodiscard]] Scene* GetActiveScene() noexcept { return m_ActiveScene; }
+        // Independent scene documents opened in editor tabs.
+        [[nodiscard]] std::size_t GetSceneDocumentCount() const noexcept
+        {
+            return m_SceneDocuments.size();
+        }
+        [[nodiscard]] std::size_t GetActiveSceneDocumentIndex() const noexcept;
+        [[nodiscard]] std::string GetSceneDocumentTitle(std::size_t index) const;
+        [[nodiscard]] bool IsSceneDocumentModified(std::size_t index) const noexcept;
+        [[nodiscard]] bool IsActiveSceneModified() const noexcept;
+        [[nodiscard]] bool IsEntityVisible(Entity entity) const noexcept;
+        void SetEntityVisible(Entity entity, bool visible) noexcept;
+        [[nodiscard]] Scene* GetSceneDocumentScene(std::size_t index) noexcept;
+        [[nodiscard]] const Scene* GetSceneDocumentScene(std::size_t index) const noexcept;
+        // Creates an empty scene document in a new active tab.
+        [[nodiscard]] bool NewScene(std::string* error = nullptr);
+        // Opens a scene file in an independent tab (or focuses its existing tab).
+        [[nodiscard]] bool OpenSceneInNewTab(const std::filesystem::path& file, std::string* error = nullptr);
+        // Copies an external scene file into the active project and opens it in a new tab.
+        [[nodiscard]] bool ImportScene(const std::filesystem::path& file, std::string* error = nullptr);
+        // Switches to another scene document, preserving each document's selection and undo history.
+        [[nodiscard]] bool SwitchToSceneDocument(std::size_t index, std::string* error = nullptr);
+        // Closes one scene document. Modified documents require discardChanges=true; the UI prompts instead.
+        [[nodiscard]] bool CloseSceneDocument(
+            std::size_t index,
+            bool discardChanges = false,
+            std::string* error = nullptr);
+        [[nodiscard]] bool HasPendingSceneClosePrompt() const noexcept
+        {
+            return m_PendingCloseDocumentId != 0;
+        }
+        // Opens the contextual Project Settings panel (Project -> Settings).
+        void OpenProjectSettingsPanel() noexcept;
+        [[nodiscard]] ProjectSettingsPanel* GetProjectSettingsPanel() noexcept
+        {
+            return m_ProjectSettingsPanel.get();
+        }
+        [[nodiscard]] const ProjectSettingsPanel* GetProjectSettingsPanel() const noexcept
+        {
+            return m_ProjectSettingsPanel.get();
+        }
         // Supplies the host application's low-level input used by Action Maps in Play Mode.
         void SetInput(const Input* input) noexcept { m_Input = input; }
         [[nodiscard]] bool StartPlay(std::string* error = nullptr);
@@ -169,6 +213,7 @@ namespace Mofai::Editor
         [[nodiscard]] ProjectHub& GetOrCreateProjectHub();
         // Destroys the Project Hub once a Create/Open/Import operation has completed successfully.
         void PollProjectHubLifecycle() noexcept;
+        // Applies a completed native Open/Import Scene dialog result on the main thread.
         [[nodiscard]] bool HasActiveProject() const noexcept;
         [[nodiscard]] bool IsTransientProjectRoot() const noexcept;
         [[nodiscard]] Project* GetActiveProject() noexcept;
@@ -203,6 +248,48 @@ namespace Mofai::Editor
         void SetPhysicsDebugVisible(bool visible) noexcept { m_ShowPhysicsDebug = visible; }
         [[nodiscard]] bool IsCameraPreviewVisible() const noexcept { return m_ShowCameraPreview; }
         void SetCameraPreviewVisible(bool visible) noexcept { m_ShowCameraPreview = visible; }
+        [[nodiscard]] ViewportRenderMode GetViewportRenderMode() const noexcept
+        {
+            return m_ViewportRenderer.GetRenderMode();
+        }
+        void SetViewportRenderMode(ViewportRenderMode mode) noexcept
+        {
+            m_ViewportRenderer.SetRenderMode(mode);
+        }
+        [[nodiscard]] bool AreViewportShadowsEnabled() const noexcept
+        {
+            return m_ViewportRenderer.AreShadowsEnabled();
+        }
+        void SetViewportShadowsEnabled(bool enabled) noexcept
+        {
+            m_ViewportRenderer.SetShadowsEnabled(enabled);
+        }
+        [[nodiscard]] bool IsViewportGridVisible() const noexcept
+        {
+            return m_ViewportRenderer.IsGridVisible();
+        }
+        void SetViewportGridVisible(bool visible) noexcept
+        {
+            m_ViewportRenderer.SetShowGrid(visible);
+        }
+        [[nodiscard]] bool IsViewportSkyVisible() const noexcept
+        {
+            return m_ViewportRenderer.IsSkyVisible();
+        }
+        void SetViewportSkyVisible(bool visible) noexcept
+        {
+            m_ViewportRenderer.SetShowSky(visible);
+        }
+        [[nodiscard]] bool IsViewportGroundVisible() const noexcept
+        {
+            return m_ViewportRenderer.IsGroundVisible();
+        }
+        void SetViewportGroundVisible(bool visible) noexcept
+        {
+            m_ViewportRenderer.SetShowGround(visible);
+        }
+        [[nodiscard]] float GetViewportFovDegrees() const noexcept;
+        void SetViewportFovDegrees(float degrees) noexcept;
         [[nodiscard]] Entity GetSelectedCameraEntity() const noexcept;
 
         [[nodiscard]] Entity GetSelection() const noexcept { return m_Selection; }
@@ -394,6 +481,43 @@ namespace Mofai::Editor
         }
 
     private:
+        struct SceneDocument
+        {
+            std::uint64_t Id = 0;
+            std::unique_ptr<Scene> OwnedScene;
+            Scene* ExternalScene = nullptr;
+            std::filesystem::path FilePath;
+            std::string Title;
+            bool Modified = false;
+            std::string SavedSnapshot;
+            Entity Selection;
+            std::vector<Entity> SelectedEntities;
+            std::vector<Entity> HiddenEntities;
+            EditorCamera Camera;
+            bool HasCameraState = false;
+            ViewportRenderMode RenderMode = ViewportRenderMode::Lit;
+            bool ShadowsEnabled = true;
+            bool GridVisible = true;
+            bool SkyVisible = true;
+            bool GroundVisible = true;
+            bool PhysicsDebugVisible = false;
+            bool CameraPreviewVisible = false;
+            bool HasViewportState = false;
+            UndoHistory History;
+            std::string HistoryBaseline;
+            std::vector<std::uint32_t> HistoryBaselineSelection;
+            bool UndoTransactionActive = false;
+            std::string UndoTransactionBefore;
+            std::vector<std::uint32_t> UndoTransactionSelection;
+            std::string PendingHistoryLabel;
+
+            [[nodiscard]] Scene* GetScene() const noexcept
+            {
+                return ExternalScene ? ExternalScene : OwnedScene.get();
+            }
+            [[nodiscard]] bool IsExternal() const noexcept { return ExternalScene != nullptr; }
+        };
+
         enum class PrimarySceneSaveMode
         {
             LegacyAutoWhenUnset,
@@ -402,6 +526,32 @@ namespace Mofai::Editor
         };
 
         void LoadProjectScene();
+        [[nodiscard]] SceneDocument* FindSceneDocument(std::uint64_t id) noexcept;
+        [[nodiscard]] const SceneDocument* FindSceneDocument(std::uint64_t id) const noexcept;
+        [[nodiscard]] std::size_t FindSceneDocumentIndex(std::uint64_t id) const noexcept;
+        [[nodiscard]] std::size_t FindSceneDocumentByPath(const std::filesystem::path& file) const noexcept;
+        SceneDocument& AddOwnedDocument(
+            std::unique_ptr<Scene> scene,
+            std::string title,
+            const std::filesystem::path& filePath = {});
+        SceneDocument& AddExternalDocument(Scene* scene);
+        void StoreActiveDocumentState();
+        void LoadActiveDocumentState(SceneDocument& document);
+        void ActivateSceneDocument(SceneDocument& document, bool storeCurrent);
+        void ResetActiveDocumentFields() noexcept;
+        void ClearSceneDocuments() noexcept;
+        [[nodiscard]] std::filesystem::path ResolveSceneFilePath(const std::filesystem::path& file) const;
+        [[nodiscard]] bool OpenSceneDocument(const std::filesystem::path& file, std::string* error);
+        void RefreshActiveDocumentDirtyFromSnapshot();
+        void MarkActiveDocumentDirty() noexcept;
+        void SyncActiveDocumentFilePath(const std::filesystem::path& file);
+        [[nodiscard]] std::string CaptureSceneSnapshotFor(const Scene& scene) const;
+        void RenderSceneTabBar();
+        void RenderSceneClosePrompt();
+        void RenderSceneFileDialog();
+        void RequestCloseSceneDocument(std::size_t index);
+        void RequestSceneFileDialog(bool import);
+        [[nodiscard]] bool SaveDocumentForClose(SceneDocument& document);
         [[nodiscard]] bool SaveSceneToFile(const std::filesystem::path& file, std::string* error);
         [[nodiscard]] bool SaveSceneAsInternal(
             const std::filesystem::path& destination,
@@ -445,6 +595,12 @@ namespace Mofai::Editor
         std::vector<Entity> m_EditSelectedEntities;
         float m_PlayAccumulator = 0;
         std::filesystem::path m_SceneFile;
+        std::vector<std::unique_ptr<SceneDocument>> m_SceneDocuments;
+        SceneDocument* m_ActiveDocument = nullptr;
+        std::uint64_t m_NextSceneDocumentId = 1;
+        std::uint64_t m_PendingCloseDocumentId = 0;
+        std::uint64_t m_CloseAfterSaveDocumentId = 0;
+        bool m_ClosePromptRequested = false;
         SceneSaveDialog m_SceneSaveDialog;
         std::string m_SceneSaveDialogError;
         char m_NewSceneFolderName[128]{};
@@ -494,7 +650,7 @@ namespace Mofai::Editor
         AssetsBrowserPanel m_AssetsBrowserPanel;
         ActionMapPanel m_ActionMapPanel;
         ConsolePanel m_ConsolePanel;
-        ProjectSettingsPanel m_ProjectSettingsPanel;
+        std::unique_ptr<ProjectSettingsPanel> m_ProjectSettingsPanel;
         AudioMixerPanel m_AudioMixerPanel;
         ParticlePreviewPanel m_ParticlePreviewPanel;
         NavigationPanel m_NavigationPanel;
@@ -507,7 +663,14 @@ namespace Mofai::Editor
         std::unique_ptr<CodeEditorPanel> m_CodeEditorPanel;
         unsigned int m_CodeEditorDockId = 0;
         unsigned int m_GameDockId = 0;
-        std::array<EditorPanel*, 17> m_Panels;
+        unsigned int m_ProjectSettingsDockId = 0;
+        std::array<EditorPanel*, 16> m_Panels;
+        bool m_PanelRenderInProgress = false;
+        bool m_SceneFileDialogImport = false;
+        bool m_ScenePathModalRequested = false;
+        bool m_ScenePathModalImport = false;
+        char m_SceneDialogPath[512]{};
+        std::string m_SceneDialogError;
         PanelSize m_ViewportContentSize;
         PanelSize m_GameContentSize;
         float m_FramebufferScaleX = 1.0f;

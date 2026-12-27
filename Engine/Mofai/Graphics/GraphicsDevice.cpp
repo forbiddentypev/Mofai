@@ -66,6 +66,7 @@ namespace Mofai
             GLboolean DepthWrite = GL_TRUE;
             GLboolean Blend = GL_FALSE;
             GLboolean CullFace = GL_FALSE;
+            GLint PolygonMode[2] = {GL_FILL, GL_FILL};
             GLboolean PolygonOffsetFill = GL_FALSE;
             GLfloat PolygonOffsetFactor = 0.0f;
             GLfloat PolygonOffsetUnits = 0.0f;
@@ -86,6 +87,7 @@ namespace Mofai
             glGetIntegerv(GL_BLEND_SRC_ALPHA, &state.BlendSourceAlpha);
             glGetIntegerv(GL_BLEND_DST_ALPHA, &state.BlendDestinationAlpha);
             state.CullFace = glIsEnabled(GL_CULL_FACE);
+            glGetIntegerv(GL_POLYGON_MODE, state.PolygonMode);
             state.PolygonOffsetFill = glIsEnabled(GL_POLYGON_OFFSET_FILL);
             glGetFloatv(GL_POLYGON_OFFSET_FACTOR, &state.PolygonOffsetFactor);
             glGetFloatv(GL_POLYGON_OFFSET_UNITS, &state.PolygonOffsetUnits);
@@ -112,6 +114,7 @@ namespace Mofai
                 glEnable(GL_CULL_FACE);
             else
                 glDisable(GL_CULL_FACE);
+            glPolygonMode(GL_FRONT_AND_BACK, state.Wireframe ? GL_LINE : GL_FILL);
             if (state.PolygonOffset)
             {
                 glEnable(GL_POLYGON_OFFSET_FILL);
@@ -141,6 +144,8 @@ namespace Mofai
                 glEnable(GL_CULL_FACE);
             else
                 glDisable(GL_CULL_FACE);
+            glPolygonMode(GL_FRONT, state.PolygonMode[0]);
+            glPolygonMode(GL_BACK, state.PolygonMode[1]);
             if (state.PolygonOffsetFill)
                 glEnable(GL_POLYGON_OFFSET_FILL);
             else

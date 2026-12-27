@@ -20,6 +20,13 @@ namespace Mofai::Editor
 {
     class ViewportController;
 
+    enum class ViewportRenderMode : std::uint8_t
+    {
+        Lit,
+        Unlit,
+        Wireframe
+    };
+
     // Snapshot of the GPU handles owned by ViewportRenderer. Exposed for lifecycle
     // diagnostics and tests that verify resources remain stable across frames/resizes.
     struct ViewportEnvironmentResourceHandles
@@ -122,7 +129,8 @@ namespace Mofai::Editor
             const std::vector<Entity>* selections = nullptr,
             bool physicsDebug = false,
             bool showCameraVisualization = true,
-            float cameraAspectRatio = 16.0f / 9.0f) noexcept;
+            float cameraAspectRatio = 16.0f / 9.0f,
+            const std::vector<Entity>* hiddenEntities = nullptr) noexcept;
         [[nodiscard]] bool RenderCameraPreview(
             Renderer& renderer,
             const Scene& scene,
@@ -133,6 +141,17 @@ namespace Mofai::Editor
         [[nodiscard]] bool GetCameraPreviewView(Renderer& renderer, RenderTargetView& view) const noexcept;
         void ClearCameraPreview(Renderer& renderer) noexcept;
         [[nodiscard]] bool IsPhysicsDebugReady() const noexcept { return m_PhysicsDebugReady; }
+
+        [[nodiscard]] ViewportRenderMode GetRenderMode() const noexcept { return m_RenderMode; }
+        void SetRenderMode(ViewportRenderMode mode) noexcept { m_RenderMode = mode; }
+        [[nodiscard]] bool AreShadowsEnabled() const noexcept { return m_ShadowsEnabled; }
+        void SetShadowsEnabled(bool enabled) noexcept { m_ShadowsEnabled = enabled; }
+        [[nodiscard]] bool IsGridVisible() const noexcept { return m_ShowGrid; }
+        void SetShowGrid(bool visible) noexcept { m_ShowGrid = visible; }
+        [[nodiscard]] bool IsSkyVisible() const noexcept { return m_ShowSky; }
+        void SetShowSky(bool visible) noexcept { m_ShowSky = visible; }
+        [[nodiscard]] bool IsGroundVisible() const noexcept { return m_ShowGround; }
+        void SetShowGround(bool visible) noexcept { m_ShowGround = visible; }
 
     private:
         void TryDestroyResources(Renderer& renderer) noexcept;
@@ -164,6 +183,11 @@ namespace Mofai::Editor
 
         bool m_Initialized = false;
         bool m_EnvironmentReady = false;
+        ViewportRenderMode m_RenderMode = ViewportRenderMode::Lit;
+        bool m_ShadowsEnabled = true;
+        bool m_ShowGrid = true;
+        bool m_ShowSky = true;
+        bool m_ShowGround = true;
         ViewportEnvironmentSettings m_Settings;
         ViewportShaderCreationCallback m_ShaderCreationCallback;
 

@@ -41,6 +41,7 @@ namespace Mofai::Editor
         [[nodiscard]] float GetFlySpeed() const noexcept { return m_FlySpeed; }
 
         void SetFlySpeed(float speed) noexcept;
+        void SetVerticalFovDegrees(float degrees) noexcept;
         void SetViewportSize(float width, float height) noexcept;
         void Reset() noexcept;
         void SetProjectionMode(ProjectionType projectionType) noexcept;

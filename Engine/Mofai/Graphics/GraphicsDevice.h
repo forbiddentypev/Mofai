@@ -39,6 +39,7 @@ namespace Mofai
         bool PolygonOffset = false;
         float PolygonOffsetFactor = 0.0f;
         float PolygonOffsetUnits = 0.0f;
+        bool Wireframe = false;
     };
 
     struct MeshBounds

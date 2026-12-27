@@ -28,30 +28,9 @@ namespace Mofai::Editor
     {
         constexpr const char* DockspaceName = "MofaiEditorDockspace";
         // Increment when the default dock layout changes so persisted layouts migrate once.
-        constexpr const char* LayoutSchemaVersion = "4";
+        constexpr const char* LayoutSchemaVersion = "5";
         constexpr const char* LayoutVersionSuffix = ".version";
 
-        constexpr std::array<const char*, 19> PanelNames = {
-            "Viewport",
-            "Game",
-            "Hierarchy",
-            "Asset Tree",
-            "Inspector",
-            "Asset Browser",
-            "Console",
-            "Material",
-            "Terrain",
-            "Animator",
-            "UI",
-            "Particle System",
-            "Audio",
-            "Cinematics",
-            "Navigation",
-            "Project Settings",
-            "Production",
-            "C++ Editor",
-            "Action Map"
-        };
 
         std::filesystem::path EnvironmentPath(const char* variable)
         {
@@ -80,7 +59,6 @@ namespace Mofai::Editor
             &m_InspectorPanel,
             &m_AssetsBrowserPanel,
             &m_ConsolePanel,
-            &m_ProjectSettingsPanel,
             &m_AudioMixerPanel,
             &m_ParticlePreviewPanel,
             &m_NavigationPanel,
@@ -93,7 +71,6 @@ namespace Mofai::Editor
             &m_ProductionPanel
         }
     {
-        m_ProjectSettingsPanel.SetOpen(false);
         m_NavigationPanel.SetOpen(false);
         m_ProductionPanel.SetOpen(false);
         // Workspace tabs shown in the bottom-right dock matching Agent/NewEditor.webp.
@@ -104,7 +81,7 @@ namespace Mofai::Editor
         m_ParticlePreviewPanel.SetOpen(true);
         m_AudioMixerPanel.SetOpen(true);
         m_CinematicsPanel.SetOpen(true);
-        // The Asset Tree is opt-in from the Panels menu; Asset Browser stays in the default workspace.
+        // The Asset Tree is opt-in; Asset Browser stays in the default workspace.
         m_AssetTreePanel.SetOpen(false);
         m_ActionMapPanel.SetOpen(false);
     }
@@ -138,6 +115,396 @@ namespace Mofai::Editor
         m_SelectedEntities.clear();
         ClearUndoHistory();
         SyncHistoryBaseline();
+        ClearSceneDocuments();
+        if (scene)
+        {
+            SceneDocument& document = AddExternalDocument(scene);
+            m_ActiveDocument = &document;
+        }
+    }
+
+    std::size_t Editor::GetActiveSceneDocumentIndex() const noexcept
+    {
+        return m_ActiveDocument ? FindSceneDocumentIndex(m_ActiveDocument->Id) : static_cast<std::size_t>(-1);
+    }
+
+    std::string Editor::GetSceneDocumentTitle(std::size_t index) const
+    {
+        return index < m_SceneDocuments.size() ? m_SceneDocuments[index]->Title : std::string{};
+    }
+
+    bool Editor::IsSceneDocumentModified(std::size_t index) const noexcept
+    {
+        return index < m_SceneDocuments.size() && m_SceneDocuments[index]->Modified;
+    }
+
+    bool Editor::IsActiveSceneModified() const noexcept
+    {
+        return m_ActiveDocument && m_ActiveDocument->Modified;
+    }
+
+    bool Editor::IsEntityVisible(Entity entity) const noexcept
+    {
+        return !m_ActiveDocument || std::find(m_ActiveDocument->HiddenEntities.begin(),
+            m_ActiveDocument->HiddenEntities.end(), entity) == m_ActiveDocument->HiddenEntities.end();
+    }
+
+    void Editor::SetEntityVisible(Entity entity, bool visible) noexcept
+    {
+        if (!m_ActiveDocument || !entity) return;
+        auto& hidden = m_ActiveDocument->HiddenEntities;
+        const auto found = std::find(hidden.begin(), hidden.end(), entity);
+        if (visible && found != hidden.end()) hidden.erase(found);
+        else if (!visible && found == hidden.end()) hidden.push_back(entity);
+    }
+
+    Scene* Editor::GetSceneDocumentScene(std::size_t index) noexcept
+    {
+        return index < m_SceneDocuments.size() ? m_SceneDocuments[index]->GetScene() : nullptr;
+    }
+
+    const Scene* Editor::GetSceneDocumentScene(std::size_t index) const noexcept
+    {
+        return index < m_SceneDocuments.size() ? m_SceneDocuments[index]->GetScene() : nullptr;
+    }
+
+    Editor::SceneDocument* Editor::FindSceneDocument(std::uint64_t id) noexcept
+    {
+        for (auto& document : m_SceneDocuments) if (document->Id == id) return document.get();
+        return nullptr;
+    }
+
+    const Editor::SceneDocument* Editor::FindSceneDocument(std::uint64_t id) const noexcept
+    {
+        for (const auto& document : m_SceneDocuments) if (document->Id == id) return document.get();
+        return nullptr;
+    }
+
+    std::size_t Editor::FindSceneDocumentIndex(std::uint64_t id) const noexcept
+    {
+        for (std::size_t i = 0; i < m_SceneDocuments.size(); ++i) if (m_SceneDocuments[i]->Id == id) return i;
+        return static_cast<std::size_t>(-1);
+    }
+
+    std::size_t Editor::FindSceneDocumentByPath(const std::filesystem::path& file) const noexcept
+    {
+        std::error_code ec;
+        auto candidate = std::filesystem::weakly_canonical(file, ec);
+        if (ec) candidate = file.lexically_normal();
+        for (std::size_t i = 0; i < m_SceneDocuments.size(); ++i)
+        {
+            ec.clear();
+            auto path = std::filesystem::weakly_canonical(m_SceneDocuments[i]->FilePath, ec);
+            if (ec) path = m_SceneDocuments[i]->FilePath.lexically_normal();
+            if (!path.empty() && path == candidate) return i;
+        }
+        return static_cast<std::size_t>(-1);
+    }
+
+    Editor::SceneDocument& Editor::AddOwnedDocument(std::unique_ptr<Scene> scene, std::string title,
+        const std::filesystem::path& filePath)
+    {
+        auto document = std::make_unique<SceneDocument>();
+        document->Id = m_NextSceneDocumentId++;
+        document->OwnedScene = std::move(scene);
+        document->Title = std::move(title);
+        document->FilePath = filePath;
+        document->HasCameraState = true;
+        document->SavedSnapshot = CaptureSceneSnapshotFor(*document->GetScene());
+        document->HistoryBaseline = document->SavedSnapshot;
+        SceneDocument& result = *document;
+        m_SceneDocuments.push_back(std::move(document));
+        return result;
+    }
+
+    Editor::SceneDocument& Editor::AddExternalDocument(Scene* scene)
+    {
+        auto document = std::make_unique<SceneDocument>();
+        document->Id = m_NextSceneDocumentId++;
+        document->ExternalScene = scene;
+        document->Title = "MainScene";
+        document->Camera = m_ViewportController.GetCamera(); document->HasCameraState = true;
+        document->HistoryBaseline = CaptureSceneSnapshotFor(*scene);
+        document->SavedSnapshot = document->HistoryBaseline;
+        SceneDocument& result = *document;
+        m_SceneDocuments.push_back(std::move(document));
+        return result;
+    }
+
+    void Editor::ClearSceneDocuments() noexcept
+    {
+        m_SceneDocuments.clear(); m_ActiveDocument = nullptr; m_PendingCloseDocumentId = 0;
+    }
+
+    std::string Editor::CaptureSceneSnapshotFor(const Scene& scene) const
+    {
+        std::ostringstream output; std::string error;
+        return scene.Save(output, &error) ? output.str() : std::string{};
+    }
+
+    void Editor::StoreActiveDocumentState()
+    {
+        if (!m_ActiveDocument) return;
+        auto& doc = *m_ActiveDocument;
+        doc.Selection = m_Selection; doc.SelectedEntities = m_SelectedEntities;
+        doc.Camera = m_ViewportController.GetCamera(); doc.HasCameraState = true;
+        doc.RenderMode = m_ViewportRenderer.GetRenderMode();
+        doc.ShadowsEnabled = m_ViewportRenderer.AreShadowsEnabled();
+        doc.GridVisible = m_ViewportRenderer.IsGridVisible();
+        doc.SkyVisible = m_ViewportRenderer.IsSkyVisible();
+        doc.GroundVisible = m_ViewportRenderer.IsGroundVisible();
+        doc.PhysicsDebugVisible = m_ShowPhysicsDebug;
+        doc.CameraPreviewVisible = m_ShowCameraPreview;
+        doc.HasViewportState = true;
+        doc.History = m_History; doc.HistoryBaseline = m_HistoryBaseline;
+        doc.HistoryBaselineSelection = m_HistoryBaselineSelection;
+        doc.UndoTransactionActive = m_UndoTransactionActive;
+        doc.UndoTransactionBefore = m_UndoTransactionBefore;
+        doc.UndoTransactionSelection = m_UndoTransactionSelection;
+        doc.PendingHistoryLabel = m_PendingHistoryLabel;
+        const std::string now = CaptureSceneSnapshotFor(*m_EditScene);
+        doc.Modified = !doc.SavedSnapshot.empty() && now != doc.SavedSnapshot;
+    }
+
+    void Editor::LoadActiveDocumentState(SceneDocument& doc)
+    {
+        m_ActiveDocument = &doc; m_EditScene = doc.GetScene(); m_ActiveScene = m_EditScene;
+        m_SceneFile = doc.FilePath; m_Selection = doc.Selection; m_SelectedEntities = doc.SelectedEntities;
+        if (doc.HasCameraState) m_ViewportController.GetCamera() = doc.Camera;
+        if (doc.HasViewportState)
+        {
+            m_ViewportRenderer.SetRenderMode(doc.RenderMode);
+            m_ViewportRenderer.SetShadowsEnabled(doc.ShadowsEnabled);
+            m_ViewportRenderer.SetShowGrid(doc.GridVisible);
+            m_ViewportRenderer.SetShowSky(doc.SkyVisible);
+            m_ViewportRenderer.SetShowGround(doc.GroundVisible);
+            m_ShowPhysicsDebug = doc.PhysicsDebugVisible;
+            m_ShowCameraPreview = doc.CameraPreviewVisible;
+        }
+        m_History = doc.History; m_HistoryBaseline = doc.HistoryBaseline;
+        m_HistoryBaselineSelection = doc.HistoryBaselineSelection;
+        m_UndoTransactionActive = doc.UndoTransactionActive;
+        m_UndoTransactionBefore = doc.UndoTransactionBefore;
+        m_UndoTransactionSelection = doc.UndoTransactionSelection;
+        m_PendingHistoryLabel = doc.PendingHistoryLabel;
+        NormalizeSelection();
+    }
+
+    void Editor::ActivateSceneDocument(SceneDocument& doc, bool storeCurrent)
+    {
+        if (storeCurrent) StoreActiveDocumentState();
+        m_EditRuntime.reset(); m_PreviewRetry = 0; m_PreviewErrorReported = false;
+        m_ViewportController.CancelInteraction(); m_ObjectCreationWindow.Close();
+        LoadActiveDocumentState(doc);
+    }
+
+    void Editor::RefreshActiveDocumentDirtyFromSnapshot()
+    {
+        if (!m_ActiveDocument || !m_EditScene) return;
+        m_ActiveDocument->Modified = !m_ActiveDocument->SavedSnapshot.empty() &&
+            CaptureSceneSnapshotFor(*m_EditScene) != m_ActiveDocument->SavedSnapshot;
+    }
+
+    void Editor::MarkActiveDocumentDirty() noexcept { RefreshActiveDocumentDirtyFromSnapshot(); }
+
+    void Editor::SyncActiveDocumentFilePath(const std::filesystem::path& file)
+    {
+        if (m_ActiveDocument) { m_ActiveDocument->FilePath = file; m_ActiveDocument->Title = file.stem().string(); }
+    }
+
+    bool Editor::NewScene(std::string* error)
+    {
+        if (m_PlayState != PlayState::Editing) { if (error) *error = "Stop Play Mode before creating a scene."; return false; }
+        auto scene = std::make_unique<Scene>();
+        auto& doc = AddOwnedDocument(std::move(scene), "Untitled Scene");
+        ActivateSceneDocument(doc, true);
+        if (error) error->clear(); return true;
+    }
+
+    bool Editor::OpenSceneDocument(const std::filesystem::path& file, std::string* error)
+    {
+        const auto resolved = ResolveSceneFilePath(file);
+        const auto existing = FindSceneDocumentByPath(resolved);
+        if (existing != static_cast<std::size_t>(-1)) return SwitchToSceneDocument(existing, error);
+        RegisterRuntimeComponents(); auto scene = std::make_unique<Scene>(); std::vector<std::string> warnings;
+        if (!scene->LoadFromFile(resolved, error, &warnings)) return false;
+        std::size_t refreshed = 0;
+        std::vector<std::string> refreshWarnings;
+        std::string refreshError;
+        (void)Mofai::RefreshSceneInstances(*scene, GetProjectRoot(), false, refreshed, &refreshWarnings, &refreshError);
+        warnings.insert(warnings.end(), refreshWarnings.begin(), refreshWarnings.end());
+        if (!refreshError.empty()) warnings.push_back("Scene instance refresh warning: " + refreshError);
+        if (refreshed > 0) warnings.push_back("Refreshed " + std::to_string(refreshed) + " scene instance(s).");
+        auto& doc = AddOwnedDocument(std::move(scene), resolved.stem().string(), resolved);
+        ActivateSceneDocument(doc, true);
+        for (const auto& warning : warnings) AddConsoleMessage(warning);
+        return true;
+    }
+
+    std::filesystem::path Editor::ResolveSceneFilePath(const std::filesystem::path& file) const
+    {
+        return file.is_relative() && !GetProjectRoot().empty() ? (GetProjectRoot() / file).lexically_normal() : file;
+    }
+
+    bool Editor::OpenSceneInNewTab(const std::filesystem::path& file, std::string* error)
+    {
+        if (m_PlayState != PlayState::Editing) { if (error) *error = "Stop Play Mode before opening a scene."; return false; }
+        return OpenSceneDocument(file, error);
+    }
+
+    bool Editor::ImportScene(const std::filesystem::path& file, std::string* error)
+    {
+        if (GetProjectRoot().empty()) { if (error) *error = "Open a project before importing a scene."; return false; }
+        std::filesystem::path destination = GetProjectRoot() / "Scenes" / file.filename();
+        std::error_code ec; std::filesystem::create_directories(destination.parent_path(), ec);
+        if (ec) { if (error) *error = ec.message(); return false; }
+        ec.clear();
+        const auto sourcePath = std::filesystem::weakly_canonical(file, ec);
+        if (ec) { if (error) *error = ec.message(); return false; }
+        ec.clear();
+        const auto destinationPath = std::filesystem::weakly_canonical(destination, ec);
+        if (ec) { if (error) *error = ec.message(); return false; }
+        if (sourcePath != destinationPath)
+        {
+            if (std::filesystem::exists(destination, ec))
+            {
+                if (error) *error = "A scene with this filename already exists in the project.";
+                return false;
+            }
+            ec.clear();
+            std::filesystem::copy_file(file, destination, ec);
+        }
+        if (ec) { if (error) *error = ec.message(); return false; }
+        return OpenSceneDocument(destination, error);
+    }
+
+    bool Editor::SwitchToSceneDocument(std::size_t index, std::string* error)
+    {
+        if (index >= m_SceneDocuments.size()) { if (error) *error = "Scene tab no longer exists."; return false; }
+        if (m_ActiveDocument == m_SceneDocuments[index].get()) return true;
+        ActivateSceneDocument(*m_SceneDocuments[index], true); if (error) error->clear(); return true;
+    }
+
+    bool Editor::CloseSceneDocument(std::size_t index, bool discardChanges, std::string* error)
+    {
+        if (index >= m_SceneDocuments.size()) return false;
+        auto& doc = *m_SceneDocuments[index];
+        if (doc.Modified && !discardChanges) { if (error) *error = "Scene has unsaved changes."; return false; }
+        const bool active = &doc == m_ActiveDocument;
+        const std::size_t next = index + 1 < m_SceneDocuments.size() ? index + 1 : (index ? index - 1 : 0);
+        m_SceneDocuments.erase(m_SceneDocuments.begin() + static_cast<std::ptrdiff_t>(index));
+        if (active)
+        {
+            m_ActiveDocument = nullptr;
+            if (!m_SceneDocuments.empty()) LoadActiveDocumentState(*m_SceneDocuments[std::min(next, m_SceneDocuments.size()-1)]);
+            else { m_EditScene = m_ActiveScene = nullptr; m_SceneFile.clear(); m_Selection = {}; m_SelectedEntities.clear(); m_History.Clear(); }
+        }
+        if (error) error->clear(); return true;
+    }
+
+    bool Editor::SaveDocumentForClose(SceneDocument& document)
+    {
+        if (&document != m_ActiveDocument)
+            ActivateSceneDocument(document, true);
+        if (m_SceneFile.empty())
+        {
+            m_CloseAfterSaveDocumentId = document.Id;
+            RequestSaveSceneDialog();
+            return false;
+        }
+        return SaveScene();
+    }
+
+    void Editor::OpenProjectSettingsPanel() noexcept
+    {
+        if (!m_ProjectSettingsPanel) m_ProjectSettingsPanel = std::make_unique<ProjectSettingsPanel>();
+        m_ProjectSettingsPanel->SetPanelDockId(m_ProjectSettingsDockId); m_ProjectSettingsPanel->SetOpen(true);
+        m_ProjectSettingsPanel->RequestPanelRedock();
+    }
+
+    void Editor::RequestSceneFileDialog(bool import)
+    {
+        m_SceneFileDialogImport = import; m_ScenePathModalRequested = true;
+    }
+
+    void Editor::RenderSceneFileDialog()
+    {
+        if (m_ScenePathModalRequested) { ImGui::OpenPopup("Open Scene##SceneDocuments"); m_ScenePathModalRequested = false; }
+        if (ImGui::BeginPopupModal("Open Scene##SceneDocuments", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        {
+            ImGui::TextUnformatted(m_SceneFileDialogImport ? "Import scene into project" : "Open scene file");
+            ImGui::InputText("Path", m_SceneDialogPath, sizeof(m_SceneDialogPath));
+            if (ImGui::Button(m_SceneFileDialogImport ? "Import" : "Open"))
+            {
+                std::string error;
+                const bool ok = m_SceneFileDialogImport ? ImportScene(m_SceneDialogPath, &error) : OpenSceneInNewTab(m_SceneDialogPath, &error);
+                if (!ok) m_SceneDialogError = error; else { m_SceneDialogError.clear(); ImGui::CloseCurrentPopup(); }
+            }
+            ImGui::SameLine(); if (ImGui::Button("Cancel")) { m_SceneDialogError.clear(); ImGui::CloseCurrentPopup(); }
+            if (!m_SceneDialogError.empty()) ImGui::TextColored({1, .35f, .25f, 1}, "%s", m_SceneDialogError.c_str());
+            ImGui::EndPopup();
+        }
+    }
+
+    void Editor::RenderSceneClosePrompt()
+    {
+        if (!m_PendingCloseDocumentId) return;
+        SceneDocument* doc = FindSceneDocument(m_PendingCloseDocumentId);
+        if (!doc) { m_PendingCloseDocumentId = 0; return; }
+        ImGui::OpenPopup("Unsaved Scene Changes##SceneDocuments");
+        if (ImGui::BeginPopupModal("Unsaved Scene Changes##SceneDocuments", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        {
+            ImGui::Text("Save changes to %s before closing?", doc->Title.c_str());
+            if (ImGui::Button("Save"))
+            {
+                if (SaveDocumentForClose(*doc))
+                { const auto i = FindSceneDocumentIndex(doc->Id); (void)CloseSceneDocument(i, true); m_PendingCloseDocumentId = 0; ImGui::CloseCurrentPopup(); }
+            }
+            ImGui::SameLine(); if (ImGui::Button("Discard"))
+            { const auto i = FindSceneDocumentIndex(doc->Id); (void)CloseSceneDocument(i, true); m_PendingCloseDocumentId = 0; ImGui::CloseCurrentPopup(); }
+            ImGui::SameLine(); if (ImGui::Button("Cancel")) { m_PendingCloseDocumentId = 0; ImGui::CloseCurrentPopup(); }
+            ImGui::EndPopup();
+        }
+    }
+
+    void Editor::RenderSceneTabBar()
+    {
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ColorFromHex(EditorColors::BackgroundBase));
+        ImGui::BeginChild("##scene_tab_bar", ImVec2(0.0f, EditorMetrics::SceneTabHeight), false,
+            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+        ImGui::SetCursorPos({6.0f, 4.0f});
+        for (std::size_t i = 0; i < m_SceneDocuments.size(); ++i)
+        {
+            if (i) ImGui::SameLine(0.0f, 3.0f);
+            const auto& doc = *m_SceneDocuments[i];
+            const bool active = &doc == m_ActiveDocument;
+            ImGui::PushStyleColor(ImGuiCol_Button, ColorFromHex(EditorColors::PanelBackground));
+            const std::string title = (doc.Modified ? "● " : "") + doc.Title;
+            ImGui::PushID(static_cast<int>(doc.Id));
+            if (ImGui::Button(title.c_str(), ImVec2(132.0f, 20.0f))) (void)SwitchToSceneDocument(i);
+            if (active) { auto a=ImGui::GetItemRectMin(), b=ImGui::GetItemRectMax(); ImGui::GetWindowDrawList()->AddLine({a.x,b.y-1},{b.x,b.y-1},ColorU32FromHex(EditorColors::AccentOrange),2); }
+            ImGui::SameLine(0, 1);
+            if (ImGui::SmallButton("x"))
+            {
+                if (doc.Modified) RequestCloseSceneDocument(i); else (void)CloseSceneDocument(i, true);
+            }
+            ImGui::PopID(); ImGui::PopStyleColor();
+        }
+        if (!m_SceneDocuments.empty()) ImGui::SameLine(0, 4);
+        if (IconButton("##new_scene_tab", UiIcon::Plus, {20,20}, false, "Scene document actions")) ImGui::OpenPopup("Scene document actions");
+        if (ImGui::BeginPopup("Scene document actions"))
+        {
+            if (ImGui::MenuItem("New Scene")) { std::string e; if (!NewScene(&e)) AddConsoleMessage(e); }
+            if (ImGui::MenuItem("Open Scene...")) RequestSceneFileDialog(false);
+            if (ImGui::MenuItem("Import Scene...")) RequestSceneFileDialog(true);
+            ImGui::EndPopup();
+        }
+        ImGui::EndChild(); ImGui::PopStyleColor();
+        RenderSceneFileDialog(); RenderSceneClosePrompt();
+    }
+    void Editor::RequestCloseSceneDocument(std::size_t index)
+    {
+        if (index < m_SceneDocuments.size()) m_PendingCloseDocumentId = m_SceneDocuments[index]->Id;
     }
 
     bool Editor::StartPlay(std::string* error)
@@ -231,6 +598,8 @@ namespace Mofai::Editor
         m_PlayAccumulator = 0;
         m_PlayState = PlayState::Editing;
         SyncHistoryBaseline();
+        if (m_GamePanel)
+            m_GamePanel->SetOpen(false);
     }
 
     void Editor::TickPlay(float seconds)
@@ -311,6 +680,17 @@ namespace Mofai::Editor
         m_Selection = {};
         m_SelectedEntities.clear();
         m_SceneFile = resolvedFile;
+        if (!m_ActiveDocument)
+        {
+            SceneDocument& document = AddExternalDocument(m_EditScene);
+            m_ActiveDocument = &document;
+        }
+        SyncActiveDocumentFilePath(resolvedFile);
+        if (m_ActiveDocument)
+        {
+            m_ActiveDocument->SavedSnapshot = CaptureSceneSnapshotFor(*m_EditScene);
+            m_ActiveDocument->Modified = false;
+        }
         // Automatically pull updates for scene instances marked AutoRefresh.
         {
             std::size_t refreshed = 0;
@@ -345,6 +725,12 @@ namespace Mofai::Editor
         RegisterRuntimeComponents();
         if (!m_EditScene->SaveToFile(file, error)) return false;
         m_SceneFile = file;
+        SyncActiveDocumentFilePath(file);
+        if (m_ActiveDocument)
+        {
+            m_ActiveDocument->SavedSnapshot = CaptureSceneSnapshotFor(*m_EditScene);
+            m_ActiveDocument->Modified = false;
+        }
         if (auto* assets = GetAssetRegistry())
         {
             std::string registryError;
@@ -689,6 +1075,13 @@ namespace Mofai::Editor
             {
                 CloseSceneSaveDialog();
                 ImGui::CloseCurrentPopup();
+                if (m_CloseAfterSaveDocumentId)
+                {
+                    const auto index = FindSceneDocumentIndex(m_CloseAfterSaveDocumentId);
+                    if (index != static_cast<std::size_t>(-1)) (void)CloseSceneDocument(index, true);
+                    m_CloseAfterSaveDocumentId = 0;
+                    m_PendingCloseDocumentId = 0;
+                }
             }
             else
             {
@@ -699,6 +1092,7 @@ namespace Mofai::Editor
         if (ImGui::Button("Cancel"))
         {
             CloseSceneSaveDialog();
+            m_CloseAfterSaveDocumentId = 0;
             ImGui::CloseCurrentPopup();
         }
         if (!m_SceneSaveDialogError.empty())
@@ -712,6 +1106,7 @@ namespace Mofai::Editor
     void Editor::LoadProjectScene()
     {
         if (!m_EditScene) return;
+        ClearSceneDocuments();
         CloseSceneSaveDialog();
         m_EditRuntime.reset();
         m_PreviewRetry = 0;
@@ -1871,6 +2266,7 @@ namespace Mofai::Editor
         m_UndoTransactionBefore.clear();
         m_UndoTransactionSelection.clear();
         m_PendingHistoryLabel.clear();
+        MarkActiveDocumentDirty();
     }
 
     void Editor::ClearUndoHistory() noexcept
@@ -1931,6 +2327,7 @@ namespace Mofai::Editor
         }
         m_HistoryBaseline = std::move(after);
         m_HistoryBaselineSelection = CollectSelectionIndices();
+        MarkActiveDocumentDirty();
     }
 
     void Editor::CancelUndoTransaction() noexcept
@@ -1960,6 +2357,7 @@ namespace Mofai::Editor
             m_HistoryBaselineSelection = afterSelection;
         }
         m_HistoryBaseline = std::move(after);
+        MarkActiveDocumentDirty();
     }
 
     bool Editor::ApplySceneSnapshot(const std::string& snapshot, std::string* error)
@@ -2078,6 +2476,7 @@ namespace Mofai::Editor
         {
             m_ProjectManager.CloseProject();
             m_TransientRegistry.Clear();
+            ClearSceneDocuments();
             return true;
         }
 
@@ -2091,6 +2490,7 @@ namespace Mofai::Editor
             return false;
         }
         m_ProjectManager.CloseProject();
+        ClearSceneDocuments();
         m_TransientRegistry = std::move(replacement);
         ResetBuildMetadata();
         AddConsoleMessage("Transient project asset root loaded: " + m_TransientRegistry.GetRoot().string());
@@ -2243,6 +2643,7 @@ namespace Mofai::Editor
         const bool hadProject = HasActiveProject() || IsTransientProjectRoot();
         m_ProjectManager.CloseProject();
         m_TransientRegistry.Clear();
+        ClearSceneDocuments();
         ResetBuildMetadata();
         m_ObjectCreationWindow.Close();
         if (m_EditScene) m_EditScene->Clear();
@@ -2450,6 +2851,16 @@ namespace Mofai::Editor
         const auto width = std::clamp(std::lround(size.Width * m_FramebufferScaleX), 1L, 16384L);
         const auto height = std::clamp(std::lround(size.Height * m_FramebufferScaleY), 1L, 16384L);
         return {static_cast<int>(width), static_cast<int>(height)};
+    }
+
+    float Editor::GetViewportFovDegrees() const noexcept
+    {
+        return m_ViewportController.GetCamera().GetVerticalFovDegrees();
+    }
+
+    void Editor::SetViewportFovDegrees(float degrees) noexcept
+    {
+        m_ViewportController.GetCamera().SetVerticalFovDegrees(degrees);
     }
 
     std::pair<int, int> Editor::GetViewportRenderSize() const noexcept
@@ -2784,6 +3195,7 @@ namespace Mofai::Editor
             .ActiveRenderer = m_ActiveRenderer,
             .DeltaSeconds = deltaSeconds
         };
+        m_PanelRenderInProgress = true;
         m_ViewportPanel.Render(context);
         if (m_ViewportController.ConsumeGizmoCommit())
             NotifySceneChanged("Transform");
@@ -2795,9 +3207,12 @@ namespace Mofai::Editor
                 continue;
             panel->Render(context);
         }
+        if (m_ProjectSettingsPanel && m_ProjectSettingsPanel->IsOpen())
+            m_ProjectSettingsPanel->Render(context);
         m_ObjectCreationWindow.Render(context);
         if (m_CodeEditorPanel)
             m_CodeEditorPanel->Render(context);
+        m_PanelRenderInProgress = false;
         FlushPendingSceneChange();
         PollEditorPanelLifecycle();
         if (m_ProjectHub)
@@ -2866,7 +3281,8 @@ namespace Mofai::Editor
             : (16.0f / 9.0f);
         if (!m_ViewportRenderer.Render(
                 renderer, target, m_ActiveScene, m_ViewportController, &localError, m_Selection,
-                &m_SelectedEntities, m_ShowPhysicsDebug, true, aspectRatio))
+                &m_SelectedEntities, m_ShowPhysicsDebug, true, aspectRatio,
+                m_ActiveDocument ? &m_ActiveDocument->HiddenEntities : nullptr))
         {
             m_ViewportRenderer.ClearCameraPreview(renderer);
             m_ViewportController.CancelInteraction();
@@ -2972,11 +3388,16 @@ namespace Mofai::Editor
 
     void Editor::PollEditorPanelLifecycle() noexcept
     {
+        if (m_PanelRenderInProgress) return;
+        if (m_GamePanel && !m_GamePanel->IsOpen() && m_PlayState == PlayState::Editing)
+            m_GamePanel.reset();
         if (m_CodeEditorPanel && !m_CodeEditorPanel->IsOpen() &&
             m_CodeEditorPanel->GetOpenDocumentCount() == 0)
         {
             m_CodeEditorPanel.reset();
         }
+        if (m_ProjectSettingsPanel && !m_ProjectSettingsPanel->IsOpen())
+            m_ProjectSettingsPanel.reset();
     }
 
     EditorPanel* Editor::FindPanel(std::string_view panelName) noexcept
@@ -2985,6 +3406,8 @@ namespace Mofai::Editor
             return m_GamePanel.get();
         if (m_CodeEditorPanel && panelName == m_CodeEditorPanel->GetName())
             return m_CodeEditorPanel.get();
+        if (m_ProjectSettingsPanel && panelName == m_ProjectSettingsPanel->GetName())
+            return m_ProjectSettingsPanel.get();
         for (EditorPanel* panel : m_Panels)
         {
             if (panelName == panel->GetName())
@@ -2999,6 +3422,8 @@ namespace Mofai::Editor
             return m_GamePanel.get();
         if (m_CodeEditorPanel && panelName == m_CodeEditorPanel->GetName())
             return m_CodeEditorPanel.get();
+        if (m_ProjectSettingsPanel && panelName == m_ProjectSettingsPanel->GetName())
+            return m_ProjectSettingsPanel.get();
         for (const EditorPanel* panel : m_Panels)
         {
             if (panelName == panel->GetName())
@@ -3052,6 +3477,12 @@ namespace Mofai::Editor
                 PollEditorPanelLifecycle();
             return true;
         }
+        if (panelName == "Project Settings")
+        {
+            if (visible) OpenProjectSettingsPanel();
+            else if (m_ProjectSettingsPanel) m_ProjectSettingsPanel->SetOpen(false);
+            return true;
+        }
         return false;
     }
 
@@ -3090,8 +3521,7 @@ namespace Mofai::Editor
         };
         for (EditorPanel* panel : m_Panels)
         {
-            if (panel == &m_AssetTreePanel || panel == &m_ProjectSettingsPanel ||
-                panel == &m_NavigationPanel || panel == &m_ActionMapPanel ||
+            if (panel == &m_AssetTreePanel || panel == &m_NavigationPanel || panel == &m_ActionMapPanel ||
                 panel == &m_ProductionPanel)
                 continue;
             restore(*panel);
@@ -3179,7 +3609,9 @@ namespace Mofai::Editor
         m_SceneHierarchyPanel.SetPanelDockId(static_cast<unsigned int>(rightTop));
         m_AssetTreePanel.SetPanelDockId(static_cast<unsigned int>(rightTop));
         m_InspectorPanel.SetPanelDockId(static_cast<unsigned int>(rightBottom));
-        m_ProjectSettingsPanel.SetPanelDockId(static_cast<unsigned int>(rightBottom));
+        m_ProjectSettingsDockId = static_cast<unsigned int>(rightBottom);
+        if (m_ProjectSettingsPanel)
+            m_ProjectSettingsPanel->SetPanelDockId(m_ProjectSettingsDockId);
         m_ActionMapPanel.SetPanelDockId(static_cast<unsigned int>(rightBottom));
         m_ProductionPanel.SetPanelDockId(static_cast<unsigned int>(rightBottom));
         m_AssetsBrowserPanel.SetPanelDockId(static_cast<unsigned int>(bottomLeft));
@@ -3250,6 +3682,9 @@ namespace Mofai::Editor
                     hub.ShowImportTab();
                     hub.SetVisible(true);
                 }
+                ImGui::Separator();
+                if (ImGui::MenuItem("Settings", nullptr, false, HasActiveProject()))
+                    OpenProjectSettingsPanel();
                 ImGui::Separator();
                 if (ImGui::MenuItem("Action Map"))
                     OpenActionMapPanel(false);
@@ -3372,21 +3807,6 @@ namespace Mofai::Editor
                 }
                 ImGui::EndMenu();
             }
-            if (ImGui::BeginMenu("Panels"))
-            {
-                for (const char* panelName : PanelNames)
-                {
-                    EditorPanel* panel = FindPanel(panelName);
-                    // On-demand panels (Game, C++ Editor) are created when enabled from this menu.
-                    bool visible = panel && panel->IsOpen();
-                    if (ImGui::MenuItem(panelName, nullptr, &visible))
-                        (void)SetPanelVisible(panelName, visible);
-                }
-                ImGui::Separator();
-                if (ImGui::MenuItem("Reset Layout"))
-                    ResetLayout();
-                ImGui::EndMenu();
-            }
             ImGui::SameLine(0.0f, 12.0f);
             const ImVec2 tbSize{24.0f, 22.0f};
             const auto tool = m_ViewportController.GetGizmoTool();
@@ -3415,6 +3835,9 @@ namespace Mofai::Editor
             ImGui::SameLine(0.0f, 2.0f);
             if (IconButton("##tb_cam", UiIcon::Camera, tbSize, m_ShowCameraPreview, "Toggle Camera Preview"))
                 m_ShowCameraPreview = !m_ShowCameraPreview;
+            ImGui::SameLine(0.0f, 2.0f);
+            if (ImGui::SmallButton("C++"))
+                (void)GetOrCreateCodeEditorPanel();
 
             // Right-aligned Play / Save / Export / Production cluster matching Agent/NewEditor.webp.
             const float rightClusterWidth = 310.0f;
@@ -3474,27 +3897,7 @@ namespace Mofai::Editor
         }
         ImGui::PopStyleVar();
 
-        // Compact scene tab bar directly below the top bar matching Agent/NewEditor.webp.
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ColorFromHex(EditorColors::BackgroundBase));
-        ImGui::BeginChild("##scene_tab_bar", ImVec2(0.0f, EditorMetrics::SceneTabHeight), false,
-            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-        const std::string activeSceneLabel = m_SceneFile.empty()
-            ? std::string{"MainScene"}
-            : m_SceneFile.stem().string();
-        ImGui::SetCursorPos({6.0f, 4.0f});
-        ImGui::PushStyleColor(ImGuiCol_Button, ColorFromHex(EditorColors::PanelBackground));
-        ImGui::Button((activeSceneLabel + "  x").c_str(), ImVec2(0.0f, 20.0f));
-        const ImVec2 tabMin = ImGui::GetItemRectMin();
-        const ImVec2 tabMax = ImGui::GetItemRectMax();
-        ImGui::GetWindowDrawList()->AddLine(
-            {tabMin.x, tabMax.y - 1.0f}, {tabMax.x, tabMax.y - 1.0f},
-            ColorU32FromHex(EditorColors::AccentOrange), 2.0f);
-        ImGui::PopStyleColor();
-        ImGui::SameLine(0.0f, 4.0f);
-        if (IconButton("##new_scene_tab", UiIcon::Plus, {20.0f, 20.0f}, false, "Save / Create Scene"))
-            RequestSaveSceneDialog();
-        ImGui::EndChild();
-        ImGui::PopStyleColor();
+        RenderSceneTabBar();
 
         BuildDockLayout(m_ResetLayoutRequested);
         m_ResetLayoutRequested = false;
