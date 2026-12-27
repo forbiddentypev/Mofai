@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Mofai Editor
+Comment=Create games with the Mofai game engine
+Exec=mofai-editor
+Icon=applications-development
+Terminal=false
+Categories=Development;IDE;

@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.22)
+project(Consumer LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+find_package(Mofai REQUIRED)
+add_executable(Consumer main.cpp)
+target_link_libraries(Consumer PRIVATE Mofai::Runtime)
