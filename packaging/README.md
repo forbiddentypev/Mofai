@@ -1,6 +1,6 @@
 # Fedora RPM repository
 
-Packages `mofai-editor` and `mofai-devel` for Fedora 44 and 45 (x86_64).
+Packages `mofai-editor` and `mofai-devel` for Fedora 43, 44 and 45 (x86_64).
 `.github/workflows/rpm.yml` builds and tests them; pushing a `v*` tag also signs
 and publishes them to GitHub Pages.
 
