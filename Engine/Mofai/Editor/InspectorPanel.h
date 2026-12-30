@@ -48,6 +48,9 @@ namespace Mofai::Editor
         std::string m_MaterialEditorError;
         AssetIconCache m_PreviewIcons;
         char m_NewMaterialPath[160] = "Material.artmat";
+        char m_SearchFilter[128]{};
+        bool m_Locked = false;
+        Entity m_LockedEntity;
         bool m_RequestNewMaterialPopup = false;
     };
 }

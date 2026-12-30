@@ -1,12 +1,14 @@
 #include "ViewportPanel.h"
 #include "Editor.h"
 #include "EditorDock.h"
+#include "EditorTheme.h"
 #include "ViewportPicking.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
 
@@ -55,7 +57,7 @@ namespace Mofai::Editor
             return {};
         }
         ImVec2 available = ImGui::GetContentRegionAvail();
-        available.y -= 2.0f * ImGui::GetFrameHeightWithSpacing();
+        available.y -= ImGui::GetFrameHeightWithSpacing();
         ImGui::End();
         if (!IsFinitePositive(available.x) || !IsFinitePositive(available.y))
             return {};
@@ -81,54 +83,107 @@ namespace Mofai::Editor
 
     void ViewportPanel::DrawToolbar(PanelContext& context)
     {
-        if (context.Viewport)
-        {
-            if (context.Owner)
-            {
-                const char* modes[] = {"Lit", "Unlit", "Wireframe"};
-                int mode = static_cast<int>(context.Owner->GetViewportRenderMode());
-                ImGui::SetNextItemWidth(110.0f);
-                if (ImGui::Combo("##ViewportRenderMode", &mode, modes, 3))
-                    context.Owner->SetViewportRenderMode(static_cast<ViewportRenderMode>(mode));
-                ImGui::SameLine();
-                bool shadows = context.Owner->AreViewportShadowsEnabled();
-                if (ImGui::Checkbox("Shadows", &shadows)) context.Owner->SetViewportShadowsEnabled(shadows);
-                ImGui::SameLine();
-                bool grid = context.Owner->IsViewportGridVisible();
-                if (ImGui::Checkbox("Grid", &grid)) context.Owner->SetViewportGridVisible(grid);
-                ImGui::SameLine();
-                bool sky = context.Owner->IsViewportSkyVisible();
-                if (ImGui::Checkbox("Sky", &sky)) context.Owner->SetViewportSkyVisible(sky);
-                ImGui::SameLine();
-                float fov = context.Owner->GetViewportFovDegrees();
-                ImGui::SetNextItemWidth(92.0f);
-                if (ImGui::DragFloat("FOV", &fov, 0.25f, 15.0f, 120.0f, "%.0f°"))
-                    context.Owner->SetViewportFovDegrees(fov);
-            }
-            ImGui::NewLine();
-            const bool perspective = context.Viewport->GetCamera().GetProjectionType() ==
-                ProjectionType::Perspective;
-            if (ImGui::Button(perspective ? "Perspective" : "Orthographic"))
-                context.Viewport->ToggleProjectionMode();
-            ImGui::SameLine();
-            if (ImGui::Button("Reset View"))
-            {
-                context.Viewport->CancelInteraction();
-                context.Viewport->GetCamera().Reset();
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Focus Origin"))
-            {
-                context.Viewport->CancelInteraction();
-                context.Viewport->GetCamera().Focus(Math::Vector3{0.0f}, 1.0f);
-            }
-            ImGui::SameLine();
-            ImGui::TextUnformatted("RMB Fly | Alt+LMB Orbit | MMB Pan | Wheel Zoom");
-            ImGui::SetItemTooltip("Hold RMB and use WASD / Q / E to move. Hold Shift to boost.");
-        }
-        else
+        if (!context.Viewport)
         {
             ImGui::TextUnformatted("Viewport");
+            return;
+        }
+
+        auto drawSep = []() {
+            ImGui::SameLine(0.0f, 4.0f);
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            ImGui::GetWindowDrawList()->AddLine(
+                ImVec2(p.x, p.y + 3.0f), ImVec2(p.x, p.y + 19.0f),
+                ColorU32FromHex(EditorColors::BorderStrong));
+            ImGui::Dummy(ImVec2(1.0f, 22.0f));
+            ImGui::SameLine(0.0f, 4.0f);
+        };
+
+        if (context.Owner)
+        {
+            const auto mode = context.Owner->GetViewportRenderMode();
+            const char* modeLabel = mode == ViewportRenderMode::Lit ? "Lit"
+                : (mode == ViewportRenderMode::Unlit ? "Unlit" : "Wireframe");
+            if (IconLabelButton("##vp_mode", UiIcon::Light, modeLabel,
+                    mode != ViewportRenderMode::Lit, true, false, 22.0f, "Viewport Render Mode",
+                    ColorU32FromHex(EditorColors::AccentOrange)))
+                ImGui::OpenPopup("##vp_mode_popup");
+            if (ImGui::BeginPopup("##vp_mode_popup"))
+            {
+                if (ImGui::MenuItem("Lit", nullptr, mode == ViewportRenderMode::Lit))
+                    context.Owner->SetViewportRenderMode(ViewportRenderMode::Lit);
+                if (ImGui::MenuItem("Unlit", nullptr, mode == ViewportRenderMode::Unlit))
+                    context.Owner->SetViewportRenderMode(ViewportRenderMode::Unlit);
+                if (ImGui::MenuItem("Wireframe", nullptr, mode == ViewportRenderMode::Wireframe))
+                    context.Owner->SetViewportRenderMode(ViewportRenderMode::Wireframe);
+                ImGui::EndPopup();
+            }
+
+            drawSep();
+
+            const bool shadows = context.Owner->AreViewportShadowsEnabled();
+            if (IconLabelButton("##vp_shadows", UiIcon::Cube, "Shadows",
+                    shadows, true, false, 22.0f, "Toggle Viewport Shadows"))
+                context.Owner->SetViewportShadowsEnabled(!shadows);
+
+            ImGui::SameLine(0.0f, 3.0f);
+            const bool grid = context.Owner->IsViewportGridVisible();
+            if (IconLabelButton("##vp_grid", UiIcon::Grid, "Grid",
+                    grid, true, false, 22.0f, "Toggle Viewport Grid"))
+                context.Owner->SetViewportGridVisible(!grid);
+
+            ImGui::SameLine(0.0f, 3.0f);
+            const bool sky = context.Owner->IsViewportSkyVisible();
+            if (IconLabelButton("##vp_sky", UiIcon::Sky, "Sky",
+                    sky, true, false, 22.0f, "Toggle Viewport Sky"))
+                context.Owner->SetViewportSkyVisible(!sky);
+
+            drawSep();
+
+            float fov = context.Owner->GetViewportFovDegrees();
+            ImGui::SetNextItemWidth(74.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f, 3.0f));
+            if (ImGui::DragFloat("##vp_fov", &fov, 0.25f, 15.0f, 120.0f, "FOV: %.0f"))
+                context.Owner->SetViewportFovDegrees(fov);
+            ImGui::PopStyleVar();
+            ImGui::SetItemTooltip("Camera vertical field of view (degrees)");
+        }
+
+        ImGui::SameLine(0.0f, 4.0f);
+        const bool perspective = context.Viewport->GetCamera().GetProjectionType() ==
+            ProjectionType::Perspective;
+        if (IconLabelButton("##vp_proj", UiIcon::Camera, perspective ? "Perspective" : "Orthographic",
+                false, true, false, 22.0f, "Camera Projection Mode"))
+            context.Viewport->ToggleProjectionMode();
+
+        drawSep();
+
+        if (IconLabelButton("##vp_reset", UiIcon::Reset, "Reset View",
+                false, false, false, 22.0f, "Restore Default Camera View"))
+        {
+            context.Viewport->CancelInteraction();
+            context.Viewport->GetCamera().Reset();
+        }
+        ImGui::SameLine(0.0f, 3.0f);
+        if (IconLabelButton("##vp_focus", UiIcon::Target, "Focus Origin",
+                false, false, false, 22.0f, "Focus Camera on World Origin"))
+        {
+            context.Viewport->CancelInteraction();
+            context.Viewport->GetCamera().Focus(Math::Vector3{0.0f}, 1.0f);
+        }
+
+        if (context.Owner)
+        {
+            const float maxBtnW = 24.0f;
+            const float avail = ImGui::GetContentRegionAvail().x;
+            if (avail > maxBtnW + 4.0f)
+                ImGui::SameLine(ImGui::GetCursorPosX() + avail - maxBtnW);
+            else
+                ImGui::SameLine(0.0f, 4.0f);
+            const bool maximized = context.Owner->IsViewportMaximized();
+            if (IconButton("##vp_maximize", UiIcon::Maximize, ImVec2(22.0f, 22.0f),
+                    maximized, maximized ? "Restore Viewport Layout" : "Maximize Viewport"))
+                context.Owner->ToggleViewportMaximize();
         }
     }
 
@@ -142,7 +197,24 @@ namespace Mofai::Editor
                 context.Viewport->CancelInteraction();
             return;
         }
-        ApplyPanelRedock(*this);
+        const bool maximized = context.Owner && context.Owner->IsViewportMaximized();
+        if (maximized)
+        {
+            if (const ImGuiViewport* mainVp = ImGui::GetMainViewport())
+            {
+                const float topOffset = EditorMetrics::MenuBarHeight + EditorMetrics::ToolbarHeight +
+                    EditorMetrics::SceneTabHeight;
+                const float bottomOffset = EditorMetrics::BottomTabBarHeight + EditorMetrics::StatusBarHeight;
+                ImGui::SetNextWindowPos(ImVec2(mainVp->Pos.x, mainVp->Pos.y + topOffset), ImGuiCond_Always);
+                ImGui::SetNextWindowSize(
+                    ImVec2(mainVp->Size.x, std::max(64.0f, mainVp->Size.y - topOffset - bottomOffset)),
+                    ImGuiCond_Always);
+            }
+        }
+        else
+        {
+            ApplyPanelRedock(*this);
+        }
         if (!ImGui::Begin(GetName()))
         {
             ReleaseActiveItem();
@@ -197,6 +269,64 @@ namespace Mofai::Editor
             ImVec2(m_ImageSize.Width, m_ImageSize.Height),
             ImVec2(0.0f, 1.0f),
             ImVec2(1.0f, 0.0f));
+
+        // Live world-axis orientation indicator in the upper-right corner matching Agent/NewEditor.webp.
+        if (context.Viewport && m_ImageSize.Width > 96.0f && m_ImageSize.Height > 96.0f)
+        {
+            const Math::Matrix4& view = context.Viewport->GetCamera().GetViewMatrix();
+            const ImVec2 gizmoCenter(
+                imagePosition.x + m_ImageSize.Width - 44.0f,
+                imagePosition.y + 44.0f);
+            constexpr float axisLen = 24.0f;
+            constexpr float nodeRadius = 8.0f;
+            struct AxisEntry
+            {
+                const char* Label;
+                Math::Vector3 Dir;
+                ImU32 Color;
+            };
+            std::array<AxisEntry, 3> axes{{
+                {"X", Math::Vector3(view[0][0], view[1][0], view[2][0]), ColorU32FromHex(EditorColors::AxisX)},
+                {"Y", Math::Vector3(view[0][1], view[1][1], view[2][1]), ColorU32FromHex(EditorColors::AxisY)},
+                {"Z", Math::Vector3(view[0][2], view[1][2], view[2][2]), ColorU32FromHex(EditorColors::AxisZ)}
+            }};
+            // Back-to-front draw order by camera-space Z (more negative is farther).
+            std::sort(axes.begin(), axes.end(), [](const AxisEntry& a, const AxisEntry& b) {
+                return a.Dir.z < b.Dir.z;
+            });
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            dl->AddCircleFilled(gizmoCenter, 34.0f, ColorU32FromHex(EditorColors::BackgroundBase, 0.42f), 24);
+            for (const AxisEntry& axis : axes)
+            {
+                const ImVec2 tip(
+                    gizmoCenter.x + axis.Dir.x * axisLen,
+                    gizmoCenter.y - axis.Dir.y * axisLen);
+                dl->AddLine(gizmoCenter, tip, axis.Color, 2.0f);
+                dl->AddCircleFilled(tip, nodeRadius, axis.Color, 16);
+                const ImVec2 ts = ImGui::CalcTextSize(axis.Label);
+                dl->AddText(ImVec2(tip.x - ts.x * 0.5f, tip.y - ts.y * 0.5f),
+                    ColorU32FromHex(EditorColors::TextPrimary), axis.Label);
+            }
+            dl->AddCircleFilled(gizmoCenter, 3.0f, ColorU32FromHex(EditorColors::TextPrimary), 12);
+        }
+
+        // Bottom-left navigation hint pill matching Agent/NewEditor.webp.
+        if (m_ImageSize.Width > 260.0f && m_ImageSize.Height > 48.0f)
+        {
+            constexpr const char* hint = "RMB: Fly  |  Alt + LMB: Orbit  |  MMB: Pan  |  Wheel: Zoom";
+            const ImVec2 hintSize = ImGui::CalcTextSize(hint);
+            const ImVec2 pillMin(
+                imagePosition.x + 10.0f,
+                imagePosition.y + m_ImageSize.Height - hintSize.y - 16.0f);
+            const ImVec2 pillMax(
+                pillMin.x + hintSize.x + 16.0f,
+                pillMin.y + hintSize.y + 8.0f);
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            dl->AddRectFilled(pillMin, pillMax, ColorU32FromHex(EditorColors::BackgroundBase, 0.78f), 4.0f);
+            dl->AddRect(pillMin, pillMax, ColorU32FromHex(EditorColors::Border, 0.85f), 4.0f);
+            dl->AddText(ImVec2(pillMin.x + 8.0f, pillMin.y + 4.0f),
+                ColorU32FromHex(EditorColors::TextSecondary), hint);
+        }
 
         // Optional editor-only picture-in-picture preview of the selected Camera3D.
         if (context.Owner && context.Owner->IsCameraPreviewVisible() && context.ActiveScene &&

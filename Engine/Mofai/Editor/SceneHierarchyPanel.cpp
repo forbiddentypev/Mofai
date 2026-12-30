@@ -6,6 +6,9 @@
 #include "ViewportController.h"
 
 #include <imgui.h>
+#include <Audio/Audio.h>
+#include <Particles/Particles.h>
+#include <Physics/Physics.h>
 #include <Runtime/RuntimeComponents.h>
 
 #include <algorithm>
@@ -230,25 +233,148 @@ namespace Mofai::Editor
             return context.Selection && *context.Selection ? 1u : 0u;
         };
 
-        if (ImGui::Button("Create Entity...") && context.Owner)
-            context.Owner->ShowObjectCreationWindow();
+        // Header row matching Agent/NewEditor.webp: Search + prominent Mofai orange "+ Create" button.
+        const float createBtnW = 78.0f;
+        const float availW = ImGui::GetContentRegionAvail().x;
+        const float searchW = std::max(60.0f, availW - createBtnW - ImGui::GetStyle().ItemSpacing.x);
+        ImGui::SetNextItemWidth(searchW);
+        ImGui::InputTextWithHint("##HierarchyFilter", "Search entities...", m_Filter, sizeof(m_Filter));
         ImGui::SameLine();
-        const bool hasSelection = selectedCount() > 0;
-        if (ImGui::Button("Duplicate") && hasSelection && context.Owner)
-            DuplicateSelectedByContext(context);
-        ImGui::SetItemTooltip("Duplicate selected entities (Ctrl+D)");
-        ImGui::SameLine();
-        if (ImGui::Button("Delete") && hasSelection)
-            DeleteSelectedByContext(context);
-        ImGui::SetItemTooltip("Delete selected entities (Delete)");
-        if (hasSelection)
+        if (IconLabelButton("##HierarchyCreateBtn", UiIcon::Plus, "Create",
+                true, false, true, ImGui::GetFrameHeight(), "Create entity in scene"))
+            ImGui::OpenPopup("##HierarchyCreatePopup");
+
+        if (ImGui::BeginPopup("##HierarchyCreatePopup") && context.Owner)
         {
-            ImGui::SameLine();
-            ImGui::TextDisabled("%zu selected", selectedCount());
+            const auto addWithComponent = [&](const char* name, auto&& configure) {
+                std::string error;
+                if (context.Owner->CreateEmptyEntity(&error))
+                {
+                    const Entity created = context.Owner->GetSelection();
+                    if (created && scene.GetRegistry().IsAlive(created))
+                    {
+                        scene.SetName(created, name);
+                        configure(created);
+                        context.Owner->NotifySceneChanged(std::string("Create ") + name);
+                    }
+                }
+                else if (context.ConsoleMessages && !error.empty())
+                {
+                    context.ConsoleMessages->push_back(error);
+                }
+            };
+
+            if (ImGui::BeginMenu("3D Objects"))
+            {
+                for (const PrimitiveType type : PrimitiveTypes)
+                {
+                    const std::string label(GetPrimitiveDisplayName(type));
+                    if (ImGui::MenuItem(label.c_str()))
+                    {
+                        std::string error;
+                        if (!context.Owner->CreatePrimitive(type, &error) &&
+                            context.ConsoleMessages && !error.empty())
+                            context.ConsoleMessages->push_back(error);
+                    }
+                }
+                ImGui::EndMenu();
+            }
+            if (ImGui::BeginMenu("Cameras"))
+            {
+                if (ImGui::MenuItem("Camera3D"))
+                {
+                    std::string error;
+                    if (!context.Owner->CreateCamera3D(&error) &&
+                        context.ConsoleMessages && !error.empty())
+                        context.ConsoleMessages->push_back(error);
+                }
+                ImGui::EndMenu();
+            }
+            if (ImGui::BeginMenu("Lights"))
+            {
+                ImGui::TextDisabled("Directional lighting is managed via scene environment.");
+                ImGui::EndMenu();
+            }
+            if (ImGui::BeginMenu("Audio"))
+            {
+                if (ImGui::MenuItem("Audio Source"))
+                {
+                    addWithComponent("AudioSource", [&](Entity e) {
+                        if (!scene.GetRegistry().Has<AudioSourceComponent>(e))
+                            scene.GetRegistry().Emplace<AudioSourceComponent>(e);
+                    });
+                }
+                if (ImGui::MenuItem("Audio Listener"))
+                {
+                    addWithComponent("AudioListener", [&](Entity e) {
+                        if (!scene.GetRegistry().Has<AudioListenerComponent>(e))
+                            scene.GetRegistry().Emplace<AudioListenerComponent>(e);
+                    });
+                }
+                ImGui::EndMenu();
+            }
+            if (ImGui::BeginMenu("Physics"))
+            {
+                if (ImGui::MenuItem("Rigid Body"))
+                {
+                    addWithComponent("RigidBody", [&](Entity e) {
+                        if (!scene.GetRegistry().Has<RigidBodyComponent>(e))
+                            scene.GetRegistry().Emplace<RigidBodyComponent>(e);
+                    });
+                }
+                ImGui::EndMenu();
+            }
+            if (ImGui::BeginMenu("Particles"))
+            {
+                if (ImGui::MenuItem("Particle Emitter"))
+                {
+                    addWithComponent("ParticleEmitter", [&](Entity e) {
+                        if (!scene.GetRegistry().Has<ParticleEmitterComponent>(e))
+                            scene.GetRegistry().Emplace<ParticleEmitterComponent>(e);
+                    });
+                }
+                ImGui::EndMenu();
+            }
+            if (ImGui::BeginMenu("UI"))
+            {
+                if (ImGui::MenuItem("Open UI Editor"))
+                    (void)context.Owner->SetPanelVisible("UI", true);
+                ImGui::EndMenu();
+            }
+            if (ImGui::BeginMenu("Terrain"))
+            {
+                if (ImGui::MenuItem("Open Terrain Editor"))
+                    (void)context.Owner->SetPanelVisible("Terrain", true);
+                ImGui::EndMenu();
+            }
+            ImGui::Separator();
+            if (ImGui::MenuItem("Empty Entity"))
+            {
+                std::string error;
+                if (!context.Owner->CreateEmptyEntity(&error) &&
+                    context.ConsoleMessages && !error.empty())
+                    context.ConsoleMessages->push_back(error);
+            }
+            if (ImGui::MenuItem("Object Creation Window..."))
+                context.Owner->ShowObjectCreationWindow();
+            ImGui::EndPopup();
+        }
+        else if (ImGui::IsPopupOpen("##HierarchyCreatePopup") && !context.Owner)
+        {
+            ImGui::EndPopup();
         }
 
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        ImGui::InputTextWithHint("##HierarchyFilter", "Search entities...", m_Filter, sizeof(m_Filter));
+        const bool hasSelection = selectedCount() > 0;
+        if (hasSelection)
+        {
+            ImGui::TextDisabled("%zu selected", selectedCount());
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Duplicate") && context.Owner)
+                DuplicateSelectedByContext(context);
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Delete"))
+                DeleteSelectedByContext(context);
+        }
         ImGui::Separator();
 
         std::vector<Entity> flattened;

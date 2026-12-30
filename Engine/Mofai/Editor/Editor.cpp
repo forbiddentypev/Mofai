@@ -3,6 +3,7 @@
 #include "EditorTheme.h"
 #include "MaterialAuthoring.h"
 
+#include <Core/EngineVersion.h>
 #include <Runtime/RuntimeComponents.h>
 #include <Input/Input.h>
 #include <Scene/CameraUtils.h>
@@ -28,7 +29,7 @@ namespace Mofai::Editor
     {
         constexpr const char* DockspaceName = "MofaiEditorDockspace";
         // Increment when the default dock layout changes so persisted layouts migrate once.
-        constexpr const char* LayoutSchemaVersion = "5";
+        constexpr const char* LayoutSchemaVersion = "6";
         constexpr const char* LayoutVersionSuffix = ".version";
 
 
@@ -73,15 +74,18 @@ namespace Mofai::Editor
     {
         m_NavigationPanel.SetOpen(false);
         m_ProductionPanel.SetOpen(false);
-        // Workspace tabs shown in the bottom-right dock matching Agent/NewEditor.webp.
-        m_MaterialEditorPanel.SetOpen(true);
-        m_TerrainPanel.SetOpen(true);
-        m_AnimatorPanel.SetOpen(true);
-        m_UIEditorPanel.SetOpen(true);
-        m_ParticlePreviewPanel.SetOpen(true);
-        m_AudioMixerPanel.SetOpen(true);
-        m_CinematicsPanel.SetOpen(true);
-        // The Asset Tree is opt-in; Asset Browser stays in the default workspace.
+        // Resting workspace matches Agent/NewEditor.webp: only Viewport, Hierarchy,
+        // Inspector, Asset Browser, and Console are open by default.
+        // Bottom editor tools open on demand via the bottom tab bar to the right of
+        // Asset Browser / Console without duplicating panels.
+        m_MaterialEditorPanel.SetOpen(false);
+        m_TerrainPanel.SetOpen(false);
+        m_AnimatorPanel.SetOpen(false);
+        m_UIEditorPanel.SetOpen(false);
+        m_ParticlePreviewPanel.SetOpen(false);
+        m_AudioMixerPanel.SetOpen(false);
+        m_CinematicsPanel.SetOpen(false);
+        // The Asset Tree and Action Map are opt-in panels.
         m_AssetTreePanel.SetOpen(false);
         m_ActionMapPanel.SetOpen(false);
     }
@@ -470,28 +474,89 @@ namespace Mofai::Editor
     void Editor::RenderSceneTabBar()
     {
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ColorFromHex(EditorColors::BackgroundBase));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 0.0f));
         ImGui::BeginChild("##scene_tab_bar", ImVec2(0.0f, EditorMetrics::SceneTabHeight), false,
             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-        ImGui::SetCursorPos({6.0f, 4.0f});
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const ImVec2 barMin = ImGui::GetWindowPos();
+        const ImVec2 barMax(barMin.x + ImGui::GetWindowSize().x, barMin.y + ImGui::GetWindowSize().y);
+        dl->AddLine(ImVec2(barMin.x, barMax.y - 1.0f), ImVec2(barMax.x, barMax.y - 1.0f),
+            ColorU32FromHex(EditorColors::Border));
+
+        ImGui::SetCursorPos(ImVec2(6.0f, 3.0f));
         for (std::size_t i = 0; i < m_SceneDocuments.size(); ++i)
         {
-            if (i) ImGui::SameLine(0.0f, 3.0f);
+            if (i > 0)
+                ImGui::SameLine(0.0f, 3.0f);
             const auto& doc = *m_SceneDocuments[i];
             const bool active = &doc == m_ActiveDocument;
-            ImGui::PushStyleColor(ImGuiCol_Button, ColorFromHex(EditorColors::PanelBackground));
-            const std::string title = (doc.Modified ? "● " : "") + doc.Title;
+            const std::string title = doc.Title + (doc.Modified ? " *" : "");
+            const float labelW = ImGui::CalcTextSize(title.c_str()).x;
+            const float tabW = std::max(118.0f, labelW + 48.0f);
+
             ImGui::PushID(static_cast<int>(doc.Id));
-            if (ImGui::Button(title.c_str(), ImVec2(132.0f, 20.0f))) (void)SwitchToSceneDocument(i);
-            if (active) { auto a=ImGui::GetItemRectMin(), b=ImGui::GetItemRectMax(); ImGui::GetWindowDrawList()->AddLine({a.x,b.y-1},{b.x,b.y-1},ColorU32FromHex(EditorColors::AccentOrange),2); }
-            ImGui::SameLine(0, 1);
-            if (ImGui::SmallButton("x"))
+            const ImVec2 tabMin = ImGui::GetCursorScreenPos();
+            const ImVec2 tabMax(tabMin.x + tabW, tabMin.y + 24.0f);
+
+            ImGui::PushStyleColor(ImGuiCol_Button,
+                ColorFromHex(active ? EditorColors::PanelBackground : EditorColors::ElevatedSurface, active ? 1.0f : 0.45f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ColorFromHex(EditorColors::HoverSurface));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ColorFromHex(EditorColors::ActiveSurface));
+            ImGui::PushStyleColor(ImGuiCol_Border, ColorFromHex(active ? EditorColors::BorderStrong : EditorColors::Border));
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.0f);
+
+            if (ImGui::Button("##scene_tab_btn", ImVec2(tabW, 24.0f)))
+                (void)SwitchToSceneDocument(i);
+
+            const float midY = (tabMin.y + tabMax.y) * 0.5f;
+            DrawUiIcon(dl, UiIcon::Cube,
+                ImVec2(tabMin.x + 7.0f, midY - 6.5f),
+                ImVec2(tabMin.x + 20.0f, midY + 6.5f),
+                ColorU32FromHex(active ? EditorColors::AccentOrange : EditorColors::TextMuted));
+            const ImVec2 ts = ImGui::CalcTextSize(title.c_str());
+            dl->AddText(ImVec2(tabMin.x + 26.0f, midY - ts.y * 0.5f),
+                ColorU32FromHex(active ? EditorColors::TextPrimary : EditorColors::TextSecondary),
+                title.c_str());
+
+            if (active)
             {
-                if (doc.Modified) RequestCloseSceneDocument(i); else (void)CloseSceneDocument(i, true);
+                dl->AddLine(ImVec2(tabMin.x + 1.0f, tabMax.y - 1.5f),
+                    ImVec2(tabMax.x - 1.0f, tabMax.y - 1.5f),
+                    ColorU32FromHex(EditorColors::AccentOrange), 2.0f);
             }
-            ImGui::PopID(); ImGui::PopStyleColor();
+
+            // Embedded close button on the right edge of the scene tab.
+            const ImVec2 closeMin(tabMax.x - 20.0f, midY - 8.0f);
+            ImGui::SetCursorScreenPos(closeMin);
+            ImGui::PopStyleVar(2);
+            ImGui::PopStyleColor(4);
+
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ColorFromHex(EditorColors::HoverSurface));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ColorFromHex(EditorColors::ActiveSurface));
+            if (ImGui::Button("##close_tab", ImVec2(16.0f, 16.0f)))
+            {
+                if (doc.Modified) RequestCloseSceneDocument(i);
+                else (void)CloseSceneDocument(i, true);
+            }
+            const bool closeHovered = ImGui::IsItemHovered();
+            ImGui::PopStyleColor(3);
+            DrawUiIcon(dl, UiIcon::Close,
+                ImVec2(closeMin.x + 4.0f, closeMin.y + 4.0f),
+                ImVec2(closeMin.x + 12.0f, closeMin.y + 12.0f),
+                ColorU32FromHex(closeHovered ? EditorColors::TextPrimary : EditorColors::TextMuted));
+
+            ImGui::SetCursorScreenPos(ImVec2(tabMax.x, tabMin.y));
+            ImGui::PopID();
         }
-        if (!m_SceneDocuments.empty()) ImGui::SameLine(0, 4);
-        if (IconButton("##new_scene_tab", UiIcon::Plus, {20,20}, false, "Scene document actions")) ImGui::OpenPopup("Scene document actions");
+
+        if (!m_SceneDocuments.empty())
+            ImGui::SameLine(0.0f, 6.0f);
+        else
+            ImGui::SetCursorPos(ImVec2(6.0f, 4.0f));
+        if (IconButton("##new_scene_tab", UiIcon::Plus, ImVec2(22.0f, 22.0f), false, "New / Open / Import scene"))
+            ImGui::OpenPopup("Scene document actions");
         if (ImGui::BeginPopup("Scene document actions"))
         {
             if (ImGui::MenuItem("New Scene")) { std::string e; if (!NewScene(&e)) AddConsoleMessage(e); }
@@ -499,8 +564,28 @@ namespace Mofai::Editor
             if (ImGui::MenuItem("Import Scene...")) RequestSceneFileDialog(true);
             ImGui::EndPopup();
         }
-        ImGui::EndChild(); ImGui::PopStyleColor();
-        RenderSceneFileDialog(); RenderSceneClosePrompt();
+
+        // Right-aligned engine version badge using actual engine version metadata.
+        const std::string versionBadge = "v" + std::string(GetEngineVersionString());
+        const float badgeTextW = ImGui::CalcTextSize(versionBadge.c_str()).x;
+        const float badgeW = badgeTextW + 14.0f;
+        const float badgeX = barMax.x - badgeW - 8.0f;
+        if (badgeX > ImGui::GetCursorScreenPos().x + 16.0f)
+        {
+            const ImVec2 bMin(badgeX, barMin.y + 5.0f);
+            const ImVec2 bMax(badgeX + badgeW, barMax.y - 5.0f);
+            dl->AddRectFilled(bMin, bMax, ColorU32FromHex(EditorColors::ElevatedSurface), 3.0f);
+            dl->AddRect(bMin, bMax, ColorU32FromHex(EditorColors::Border), 3.0f);
+            const ImVec2 vSize = ImGui::CalcTextSize(versionBadge.c_str());
+            dl->AddText(ImVec2(bMin.x + 7.0f, (bMin.y + bMax.y - vSize.y) * 0.5f),
+                ColorU32FromHex(EditorColors::TextMuted), versionBadge.c_str());
+        }
+
+        ImGui::EndChild();
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
+        RenderSceneFileDialog();
+        RenderSceneClosePrompt();
     }
     void Editor::RequestCloseSceneDocument(std::size_t index)
     {
@@ -3114,6 +3199,7 @@ namespace Mofai::Editor
             PollProjectHubLifecycle();
             return;
         }
+        m_LastDeltaSeconds = deltaSeconds;
         FlushPendingSceneChange();
         if (m_PlayState == PlayState::Editing && HasActiveProject() &&
             !ImGui::GetIO().WantTextInput)
@@ -3199,20 +3285,24 @@ namespace Mofai::Editor
         m_ViewportPanel.Render(context);
         if (m_ViewportController.ConsumeGizmoCommit())
             NotifySceneChanged("Transform");
-        if (m_GamePanel)
-            m_GamePanel->Render(context);
-        for (EditorPanel* panel : m_Panels)
+        if (!m_ViewportMaximized)
         {
-            if (panel == &m_ViewportPanel || !panel->IsOpen())
-                continue;
-            panel->Render(context);
+            if (m_GamePanel)
+                m_GamePanel->Render(context);
+            for (EditorPanel* panel : m_Panels)
+            {
+                if (panel == &m_ViewportPanel || !panel->IsOpen())
+                    continue;
+                panel->Render(context);
+            }
+            if (m_ProjectSettingsPanel && m_ProjectSettingsPanel->IsOpen())
+                m_ProjectSettingsPanel->Render(context);
+            m_ObjectCreationWindow.Render(context);
+            if (m_CodeEditorPanel)
+                m_CodeEditorPanel->Render(context);
         }
-        if (m_ProjectSettingsPanel && m_ProjectSettingsPanel->IsOpen())
-            m_ProjectSettingsPanel->Render(context);
-        m_ObjectCreationWindow.Render(context);
-        if (m_CodeEditorPanel)
-            m_CodeEditorPanel->Render(context);
         m_PanelRenderInProgress = false;
+        SyncActiveBottomToolFromPanels();
         FlushPendingSceneChange();
         PollEditorPanelLifecycle();
         if (m_ProjectHub)
@@ -3509,23 +3599,106 @@ namespace Mofai::Editor
             m_ActionMapPanel.OpenAsset(*registry, actionMapAsset);
     }
 
+    void Editor::SetWorkspaceMode(EditorWorkspaceMode mode) noexcept
+    {
+        m_WorkspaceMode = mode;
+        switch (mode)
+        {
+            case EditorWorkspaceMode::Mode2D:
+                m_ViewportMaximized = false;
+                m_ViewportController.GetCamera().SetProjectionMode(ProjectionType::Orthographic);
+                break;
+            case EditorWorkspaceMode::Mode3D:
+                m_ViewportMaximized = false;
+                m_ViewportController.GetCamera().SetProjectionMode(ProjectionType::Perspective);
+                break;
+            case EditorWorkspaceMode::Script:
+                m_ViewportMaximized = false;
+                (void)GetOrCreateCodeEditorPanel();
+                break;
+            case EditorWorkspaceMode::WorldSpace:
+                m_ViewportMaximized = false;
+                m_ViewportController.GetCamera().SetProjectionMode(ProjectionType::Perspective);
+                m_ViewportController.SetGizmoSpace(GizmoSpace::World);
+                break;
+        }
+    }
+
+    EditorPanel* Editor::FindBottomToolPanel(BottomToolTab tab) noexcept
+    {
+        switch (tab)
+        {
+            case BottomToolTab::Cinematic: return &m_CinematicsPanel;
+            case BottomToolTab::Animator: return &m_AnimatorPanel;
+            case BottomToolTab::Audio: return &m_AudioMixerPanel;
+            case BottomToolTab::Particles: return &m_ParticlePreviewPanel;
+            case BottomToolTab::None: return nullptr;
+        }
+        return nullptr;
+    }
+
+    void Editor::SetActiveBottomTool(BottomToolTab tab) noexcept
+    {
+        // Close all other bottom tool panels so switching tabs reuses the single
+        // bottom-right workspace without stacking or duplicating panels.
+        constexpr std::array<BottomToolTab, 4> allTabs{
+            BottomToolTab::Cinematic,
+            BottomToolTab::Animator,
+            BottomToolTab::Audio,
+            BottomToolTab::Particles
+        };
+        for (const BottomToolTab candidate : allTabs)
+        {
+            if (EditorPanel* panel = FindBottomToolPanel(candidate))
+            {
+                if (candidate != tab)
+                    panel->SetOpen(false);
+            }
+        }
+        m_ActiveBottomTool = tab;
+        if (EditorPanel* active = FindBottomToolPanel(tab))
+        {
+            if (m_BottomToolDockId != 0)
+                active->SetPanelDockId(m_BottomToolDockId);
+            active->SetOpen(true);
+            active->RequestPanelRedock();
+        }
+    }
+
+    void Editor::ToggleBottomTool(BottomToolTab tab) noexcept
+    {
+        if (tab == BottomToolTab::None || m_ActiveBottomTool == tab)
+            SetActiveBottomTool(BottomToolTab::None);
+        else
+            SetActiveBottomTool(tab);
+    }
+
+    void Editor::SyncActiveBottomToolFromPanels() noexcept
+    {
+        if (m_ActiveBottomTool == BottomToolTab::None)
+            return;
+        if (EditorPanel* active = FindBottomToolPanel(m_ActiveBottomTool); !active || !active->IsOpen())
+            m_ActiveBottomTool = BottomToolTab::None;
+    }
+
     void Editor::ResetLayout() noexcept
     {
         m_ResetLayoutRequested = true;
-        // Restore the default workspace panels so closing every panel cannot strand the user.
-        // Opt-in and on-demand panels (Asset Tree, Project Settings, Game, C++ Editor) keep their state.
+        m_ViewportMaximized = false;
+        // Restore the resting workspace matching Agent/NewEditor.webp:
+        // Viewport, Hierarchy, Inspector, Asset Browser, and Console.
+        // Opt-in and on-demand panels keep their state; bottom tools close cleanly.
         const auto restore = [](EditorPanel& panel) {
             if (!panel.IsOpen())
                 panel.RequestPanelRedock();
             panel.SetOpen(true);
         };
-        for (EditorPanel* panel : m_Panels)
-        {
-            if (panel == &m_AssetTreePanel || panel == &m_NavigationPanel || panel == &m_ActionMapPanel ||
-                panel == &m_ProductionPanel)
-                continue;
-            restore(*panel);
-        }
+        restore(m_ViewportPanel);
+        restore(m_SceneHierarchyPanel);
+        restore(m_InspectorPanel);
+        restore(m_AssetsBrowserPanel);
+        restore(m_ConsolePanel);
+        SetActiveBottomTool(BottomToolTab::None);
     }
 
     void Editor::BuildDockLayout(bool reset)
@@ -3541,12 +3714,13 @@ namespace Mofai::Editor
         ImGui::DockBuilderSetNodeSize(dockspaceId, viewport->Size);
 
         // Exact proportions matching Agent/NewEditor.webp:
-        // Right column (~30%): Hierarchy (upper ~54%) over Inspector (lower ~46%).
-        // Left column (~70%): Viewport (upper ~64%) over bottom row (~36%).
-        // Bottom row: Asset Browser/Console (left ~49%) beside Workspace/Timeline tabs (right ~51%).
+        // Right column (~23%): Hierarchy (upper ~54%) over Inspector (lower ~46%).
+        // Left column (~77%): Viewport (upper ~67%) over bottom row (~33%).
+        // Bottom row: Asset Browser/Console (left ~49%), active bottom editor (right ~51%)
+        // which collapses automatically when no bottom editor tab is selected.
         ImGuiID right = 0;
         ImGuiID left = 0;
-        ImGui::DockBuilderSplitNode(dockspaceId, ImGuiDir_Right, 0.30f, &right, &left);
+        ImGui::DockBuilderSplitNode(dockspaceId, ImGuiDir_Right, 0.23f, &right, &left);
 
         ImGuiID rightBottom = 0;
         ImGuiID rightTop = 0;
@@ -3554,7 +3728,7 @@ namespace Mofai::Editor
 
         ImGuiID leftBottom = 0;
         ImGuiID leftTop = 0;
-        ImGui::DockBuilderSplitNode(left, ImGuiDir_Down, 0.36f, &leftBottom, &leftTop);
+        ImGui::DockBuilderSplitNode(left, ImGuiDir_Down, 0.33f, &leftBottom, &leftTop);
 
         ImGuiID bottomRight = 0;
         ImGuiID bottomLeft = 0;
@@ -3566,6 +3740,10 @@ namespace Mofai::Editor
         ImGui::DockBuilderDockWindow("Project Settings", rightBottom);
         ImGui::DockBuilderDockWindow("Action Map", rightBottom);
         ImGui::DockBuilderDockWindow("Production", rightBottom);
+        // Contextual authoring panels live with Inspector rather than as permanent bottom tabs.
+        ImGui::DockBuilderDockWindow("Material", rightBottom);
+        ImGui::DockBuilderDockWindow("Terrain", rightBottom);
+        ImGui::DockBuilderDockWindow("UI", rightBottom);
 
         ImGui::DockBuilderDockWindow("Viewport", leftTop);
         ImGui::DockBuilderDockWindow("Game", leftTop);
@@ -3574,37 +3752,22 @@ namespace Mofai::Editor
         ImGui::DockBuilderDockWindow("Asset Browser", bottomLeft);
         ImGui::DockBuilderDockWindow("Console", bottomLeft);
 
-        ImGui::DockBuilderDockWindow("Material", bottomRight);
-        ImGui::DockBuilderDockWindow("Terrain", bottomRight);
-        ImGui::DockBuilderDockWindow("Animator", bottomRight);
-        ImGui::DockBuilderDockWindow("UI", bottomRight);
-        ImGui::DockBuilderDockWindow("Particle System", bottomRight);
-        ImGui::DockBuilderDockWindow("Audio", bottomRight);
         ImGui::DockBuilderDockWindow("Cinematics", bottomRight);
+        ImGui::DockBuilderDockWindow("Animator", bottomRight);
+        ImGui::DockBuilderDockWindow("Audio", bottomRight);
+        ImGui::DockBuilderDockWindow("Particle System", bottomRight);
         ImGui::DockBuilderDockWindow("Navigation", bottomRight);
 
-        // Keep Asset Browser and Cinematics ordered as the prominent default tabs.
+        // Ensure Asset Browser is the default active tab beside Console.
         if (ImGuiWindowSettings* s = ImGui::FindWindowSettingsByID(ImHashStr("Asset Browser")))
             s->DockOrder = 0;
         if (ImGuiWindowSettings* s = ImGui::FindWindowSettingsByID(ImHashStr("Console")))
             s->DockOrder = 1;
-        if (ImGuiWindowSettings* s = ImGui::FindWindowSettingsByID(ImHashStr("Material")))
-            s->DockOrder = 0;
-        if (ImGuiWindowSettings* s = ImGui::FindWindowSettingsByID(ImHashStr("Terrain")))
-            s->DockOrder = 1;
-        if (ImGuiWindowSettings* s = ImGui::FindWindowSettingsByID(ImHashStr("Animator")))
-            s->DockOrder = 2;
-        if (ImGuiWindowSettings* s = ImGui::FindWindowSettingsByID(ImHashStr("UI")))
-            s->DockOrder = 3;
-        if (ImGuiWindowSettings* s = ImGui::FindWindowSettingsByID(ImHashStr("Particle System")))
-            s->DockOrder = 4;
-        if (ImGuiWindowSettings* s = ImGui::FindWindowSettingsByID(ImHashStr("Audio")))
-            s->DockOrder = 5;
-        if (ImGuiWindowSettings* s = ImGui::FindWindowSettingsByID(ImHashStr("Cinematics")))
-            s->DockOrder = 6;
 
         m_CodeEditorDockId = static_cast<unsigned int>(leftTop);
         m_GameDockId = static_cast<unsigned int>(leftTop);
+        m_BottomLeftDockId = static_cast<unsigned int>(bottomLeft);
+        m_BottomToolDockId = static_cast<unsigned int>(bottomRight);
         m_ViewportPanel.SetPanelDockId(m_GameDockId);
         m_SceneHierarchyPanel.SetPanelDockId(static_cast<unsigned int>(rightTop));
         m_AssetTreePanel.SetPanelDockId(static_cast<unsigned int>(rightTop));
@@ -3614,16 +3777,16 @@ namespace Mofai::Editor
             m_ProjectSettingsPanel->SetPanelDockId(m_ProjectSettingsDockId);
         m_ActionMapPanel.SetPanelDockId(static_cast<unsigned int>(rightBottom));
         m_ProductionPanel.SetPanelDockId(static_cast<unsigned int>(rightBottom));
-        m_AssetsBrowserPanel.SetPanelDockId(static_cast<unsigned int>(bottomLeft));
-        m_ConsolePanel.SetPanelDockId(static_cast<unsigned int>(bottomLeft));
-        m_MaterialEditorPanel.SetPanelDockId(static_cast<unsigned int>(bottomRight));
-        m_TerrainPanel.SetPanelDockId(static_cast<unsigned int>(bottomRight));
-        m_AnimatorPanel.SetPanelDockId(static_cast<unsigned int>(bottomRight));
-        m_UIEditorPanel.SetPanelDockId(static_cast<unsigned int>(bottomRight));
-        m_ParticlePreviewPanel.SetPanelDockId(static_cast<unsigned int>(bottomRight));
-        m_AudioMixerPanel.SetPanelDockId(static_cast<unsigned int>(bottomRight));
-        m_CinematicsPanel.SetPanelDockId(static_cast<unsigned int>(bottomRight));
-        m_NavigationPanel.SetPanelDockId(static_cast<unsigned int>(bottomRight));
+        m_MaterialEditorPanel.SetPanelDockId(static_cast<unsigned int>(rightBottom));
+        m_TerrainPanel.SetPanelDockId(static_cast<unsigned int>(rightBottom));
+        m_UIEditorPanel.SetPanelDockId(static_cast<unsigned int>(rightBottom));
+        m_AssetsBrowserPanel.SetPanelDockId(m_BottomLeftDockId);
+        m_ConsolePanel.SetPanelDockId(m_BottomLeftDockId);
+        m_AnimatorPanel.SetPanelDockId(m_BottomToolDockId);
+        m_ParticlePreviewPanel.SetPanelDockId(m_BottomToolDockId);
+        m_AudioMixerPanel.SetPanelDockId(m_BottomToolDockId);
+        m_CinematicsPanel.SetPanelDockId(m_BottomToolDockId);
+        m_NavigationPanel.SetPanelDockId(m_BottomToolDockId);
         if (m_GamePanel)
             m_GamePanel->SetPanelDockId(m_GameDockId);
         if (m_CodeEditorPanel)
@@ -3634,6 +3797,371 @@ namespace Mofai::Editor
                 m_CodeEditorPanel->QueueDocumentRedock();
         }
         ImGui::DockBuilderFinish(dockspaceId);
+    }
+
+    void Editor::RenderMainToolbar()
+    {
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ColorFromHex(EditorColors::PanelBackground));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 0.0f));
+        ImGui::BeginChild("##main_toolbar", ImVec2(0.0f, EditorMetrics::ToolbarHeight), false,
+            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const ImVec2 barMin = ImGui::GetWindowPos();
+        const ImVec2 barMax(barMin.x + ImGui::GetWindowSize().x, barMin.y + ImGui::GetWindowSize().y);
+        dl->AddLine(ImVec2(barMin.x, barMax.y - 1.0f), ImVec2(barMax.x, barMax.y - 1.0f),
+            ColorU32FromHex(EditorColors::Border));
+
+        const float yPad = (EditorMetrics::ToolbarHeight - 24.0f) * 0.5f;
+        ImGui::SetCursorPos(ImVec2(8.0f, yPad));
+
+        auto drawSep = [&]() {
+            ImGui::SameLine(0.0f, 5.0f);
+            const ImVec2 sp = ImGui::GetCursorScreenPos();
+            dl->AddLine(ImVec2(sp.x, barMin.y + 7.0f), ImVec2(sp.x, barMax.y - 7.0f),
+                ColorU32FromHex(EditorColors::BorderStrong));
+            ImGui::Dummy(ImVec2(1.0f, 24.0f));
+            ImGui::SameLine(0.0f, 5.0f);
+        };
+
+        const auto tool = m_ViewportController.GetGizmoTool();
+        // Select / Rotate / Scale group (Select maps to Translate tool with arrow highlight).
+        if (IconLabelButton("##tb_select", UiIcon::Cursor, nullptr,
+                tool == GizmoTool::Translate, false, true, 24.0f, "Select / Move (W)"))
+            m_ViewportController.SetGizmoTool(GizmoTool::Translate);
+        ImGui::SameLine(0.0f, 2.0f);
+        if (IconLabelButton("##tb_rotate", UiIcon::Rotate, nullptr,
+                tool == GizmoTool::Rotate, false, false, 24.0f, "Rotate (E)"))
+            m_ViewportController.SetGizmoTool(GizmoTool::Rotate);
+        ImGui::SameLine(0.0f, 2.0f);
+        if (IconLabelButton("##tb_scale", UiIcon::Scale, nullptr,
+                tool == GizmoTool::Scale, false, false, 24.0f, "Scale (R)"))
+            m_ViewportController.SetGizmoTool(GizmoTool::Scale);
+
+        drawSep();
+
+        const bool isWorld = m_ViewportController.GetGizmoSpace() == GizmoSpace::World;
+        if (IconLabelButton("##tb_pivot", UiIcon::Pivot, "Pivot",
+                !isWorld, false, false, 24.0f,
+                isWorld ? "Gizmo Space: World (X to toggle)" : "Gizmo Space: Local (X to toggle)"))
+            m_ViewportController.SetGizmoSpace(isWorld ? GizmoSpace::Local : GizmoSpace::World);
+
+        drawSep();
+
+        TransformSnapSettings snap = m_ViewportController.GetSnapSettings();
+        if (IconLabelButton("##tb_snap", UiIcon::Snap, "Snap",
+                snap.Enabled, false, false, 24.0f, "Toggle Transform Snapping"))
+        {
+            snap.Enabled = !snap.Enabled;
+            m_ViewportController.SetSnapSettings(snap);
+        }
+        ImGui::SameLine(0.0f, 3.0f);
+        const bool gridVisible = IsViewportGridVisible();
+        if (IconLabelButton("##tb_grid", UiIcon::Grid, "Grid",
+                gridVisible, false, false, 24.0f, "Toggle Viewport Grid"))
+            SetViewportGridVisible(!gridVisible);
+
+        drawSep();
+
+        if (IconLabelButton("##tb_cam", UiIcon::Camera, nullptr,
+                m_ShowCameraPreview, false, false, 24.0f, "Toggle Camera Preview"))
+            m_ShowCameraPreview = !m_ShowCameraPreview;
+        ImGui::SameLine(0.0f, 3.0f);
+        if (IconLabelButton("##tb_prim", UiIcon::Cube, "3D Primitive",
+                false, true, false, 24.0f, "Create 3D Primitive"))
+            ImGui::OpenPopup("##tb_prim_popup");
+        if (ImGui::BeginPopup("##tb_prim_popup"))
+        {
+            const bool canCreate = m_PlayState == PlayState::Editing && m_ActiveScene;
+            for (const PrimitiveType type : PrimitiveTypes)
+            {
+                const std::string name(GetPrimitiveDisplayName(type));
+                if (ImGui::MenuItem(name.c_str(), nullptr, false, canCreate))
+                {
+                    std::string error;
+                    if (!CreatePrimitive(type, &error))
+                        AddConsoleMessage("Create primitive failed: " + error);
+                }
+            }
+            ImGui::Separator();
+            if (ImGui::MenuItem("Empty Entity", nullptr, false, canCreate))
+            {
+                std::string error;
+                if (!CreateEmptyEntity(&error))
+                    AddConsoleMessage("Create entity failed: " + error);
+            }
+            if (ImGui::MenuItem("Camera3D", nullptr, false, canCreate))
+            {
+                std::string error;
+                if (!CreateCamera3D(&error))
+                    AddConsoleMessage("Create camera failed: " + error);
+            }
+            ImGui::EndPopup();
+        }
+
+        drawSep();
+
+        if (IconLabelButton("##tb_engine", UiIcon::Inspector, "Engine",
+                false, false, false, 24.0f, "Engine Options"))
+            ImGui::OpenPopup("##tb_engine_popup");
+        if (ImGui::BeginPopup("##tb_engine_popup"))
+        {
+            if (ImGui::MenuItem("Physics Debug", nullptr, m_ShowPhysicsDebug))
+                m_ShowPhysicsDebug = !m_ShowPhysicsDebug;
+            if (ImGui::MenuItem("Camera Preview", nullptr, m_ShowCameraPreview))
+                m_ShowCameraPreview = !m_ShowCameraPreview;
+            ImGui::Separator();
+            if (ImGui::MenuItem("Action Map"))
+                OpenActionMapPanel(false);
+            if (ImGui::MenuItem("C++ Editor"))
+                (void)GetOrCreateCodeEditorPanel();
+            ImGui::EndPopup();
+        }
+
+        drawSep();
+
+        if (IconLabelButton("##tb_gizmo", UiIcon::Gizmo, "Gizmo",
+                m_ShowPhysicsDebug, false, false, 24.0f, "Gizmo & Debug Visualization"))
+            ImGui::OpenPopup("##tb_gizmo_popup");
+        if (ImGui::BeginPopup("##tb_gizmo_popup"))
+        {
+            if (ImGui::MenuItem("Translate (W)", nullptr, tool == GizmoTool::Translate))
+                m_ViewportController.SetGizmoTool(GizmoTool::Translate);
+            if (ImGui::MenuItem("Rotate (E)", nullptr, tool == GizmoTool::Rotate))
+                m_ViewportController.SetGizmoTool(GizmoTool::Rotate);
+            if (ImGui::MenuItem("Scale (R)", nullptr, tool == GizmoTool::Scale))
+                m_ViewportController.SetGizmoTool(GizmoTool::Scale);
+            ImGui::Separator();
+            if (ImGui::MenuItem("World Space", nullptr, isWorld))
+                m_ViewportController.SetGizmoSpace(GizmoSpace::World);
+            if (ImGui::MenuItem("Local Space", nullptr, !isWorld))
+                m_ViewportController.SetGizmoSpace(GizmoSpace::Local);
+            ImGui::Separator();
+            if (ImGui::MenuItem("Physics Debug", nullptr, m_ShowPhysicsDebug))
+                m_ShowPhysicsDebug = !m_ShowPhysicsDebug;
+            ImGui::EndPopup();
+        }
+
+        ImGui::SameLine(0.0f, 3.0f);
+        if (IconLabelButton("##tb_settings", UiIcon::Settings, nullptr,
+                false, false, false, 24.0f, "Project Settings"))
+        {
+            if (HasActiveProject())
+                OpenProjectSettingsPanel();
+            else
+                AddConsoleMessage("Open a project to edit Project Settings.");
+        }
+
+        // Right-aligned action cluster matching Agent/NewEditor.webp:
+        // Play | Stop | Save | Export | Production v
+        const float rightClusterWidth = 358.0f;
+        const float availRight = ImGui::GetContentRegionAvail().x;
+        if (availRight > rightClusterWidth)
+            ImGui::SameLine(ImGui::GetCursorPosX() + availRight - rightClusterWidth);
+        else
+            ImGui::SameLine(0.0f, 12.0f);
+
+        const bool isPlaying = m_PlayState == PlayState::Playing;
+        const bool isPaused = m_PlayState == PlayState::Paused;
+        const bool canPlay = !isPlaying && m_ActiveRenderer && GetAssetRegistry();
+        if (isPlaying)
+        {
+            if (IconLabelButton("##tb_pause", UiIcon::Pause, "Pause",
+                    true, false, false, 24.0f, "Pause Play Mode"))
+                PausePlay();
+        }
+        else
+        {
+            ImGui::BeginDisabled(!canPlay);
+            if (IconLabelButton("##tb_play", UiIcon::Play, isPaused ? "Resume" : "Play",
+                    isPaused, false, false, 24.0f, "Play Scene"))
+            {
+                std::string error;
+                if (!StartPlay(&error)) AddConsoleMessage("Play failed: " + error);
+            }
+            ImGui::EndDisabled();
+        }
+        ImGui::SameLine(0.0f, 3.0f);
+        const bool canStop = isPlaying || isPaused;
+        ImGui::BeginDisabled(!canStop);
+        if (IconLabelButton("##tb_stop", UiIcon::Stop, "Stop",
+                canStop, false, false, 24.0f, "Stop Play Mode",
+                canStop ? ColorU32FromHex(EditorColors::Error) : 0))
+            StopPlay();
+        ImGui::EndDisabled();
+
+        drawSep();
+
+        const bool canSave = m_PlayState == PlayState::Editing && HasActiveProject();
+        ImGui::BeginDisabled(!canSave);
+        if (IconLabelButton("##tb_save", UiIcon::Save, "Save",
+                false, false, false, 24.0f, "Save Scene (Ctrl+S)"))
+        {
+            if (m_SceneFile.empty())
+                RequestSaveSceneDialog();
+            else
+            {
+                std::string error;
+                if (!SaveScene(&error)) AddConsoleMessage("Save scene failed: " + error);
+            }
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine(0.0f, 3.0f);
+        if (IconLabelButton("##tb_export", UiIcon::Export, "Export",
+                false, false, false, 24.0f, "Export Project"))
+            (void)SetPanelVisible("Production", true);
+        ImGui::SameLine(0.0f, 4.0f);
+        if (IconLabelButton("##tb_production", UiIcon::Production, "Production",
+                IsPanelVisible("Production"), true, false, 24.0f, "Build, Run & Export",
+                ColorU32FromHex(EditorColors::AccentOrange)))
+            ImGui::OpenPopup("##tb_production_popup");
+        if (ImGui::BeginPopup("##tb_production_popup"))
+        {
+            const bool hasProject = !GetProjectRoot().empty();
+            if (ImGui::MenuItem("Open Production Panel"))
+                (void)SetPanelVisible("Production", true);
+            ImGui::Separator();
+            if (ImGui::MenuItem(m_BuildInProgress ? "Building Project..." : "Build Project",
+                    nullptr, false, hasProject && !m_BuildInProgress))
+                TriggerProjectBuild();
+            if (ImGui::MenuItem("Play Built Project", nullptr, false,
+                    HasActiveProject() && !m_BuildInProgress))
+            {
+                std::string error;
+                if (!PlayProject(&error)) AddConsoleMessage("Play failed: " + error);
+            }
+            if (ImGui::MenuItem("Stop Game Process", nullptr, false, m_GameProcess.HasProcess()))
+                StopProject();
+            ImGui::EndPopup();
+        }
+
+        ImGui::EndChild();
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
+    }
+
+    void Editor::RenderBottomTabBar()
+    {
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ColorFromHex(EditorColors::BackgroundBase));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 0.0f));
+        ImGui::BeginChild("##bottom_tool_tab_bar", ImVec2(0.0f, EditorMetrics::BottomTabBarHeight), false,
+            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const ImVec2 barMin = ImGui::GetWindowPos();
+        const ImVec2 barMax(barMin.x + ImGui::GetWindowSize().x, barMin.y + ImGui::GetWindowSize().y);
+        dl->AddLine(barMin, ImVec2(barMax.x, barMin.y), ColorU32FromHex(EditorColors::Border));
+        dl->AddLine(ImVec2(barMin.x, barMax.y - 1.0f), ImVec2(barMax.x, barMax.y - 1.0f),
+            ColorU32FromHex(EditorColors::Border));
+
+        ImGui::SetCursorPos(ImVec2(6.0f, 2.0f));
+        struct BottomTabSpec
+        {
+            BottomToolTab Tab;
+            UiIcon Icon;
+            const char* Label;
+            const char* Id;
+            const char* Tooltip;
+        };
+        constexpr std::array<BottomTabSpec, 4> specs{{
+            {BottomToolTab::Cinematic, UiIcon::Cinematics, "Cinematic", "##bt_cinematic", "Toggle Cinematic Timeline"},
+            {BottomToolTab::Animator, UiIcon::Animator, "Animator", "##bt_animator", "Toggle Animator Workspace"},
+            {BottomToolTab::Audio, UiIcon::Audio, "Audio", "##bt_audio", "Toggle Audio Mixer Workspace"},
+            {BottomToolTab::Particles, UiIcon::Particles, "Particles", "##bt_particles", "Toggle Particles Workspace"}
+        }};
+
+        for (std::size_t i = 0; i < specs.size(); ++i)
+        {
+            if (i > 0)
+                ImGui::SameLine(0.0f, 4.0f);
+            const bool active = m_ActiveBottomTool == specs[i].Tab;
+            if (IconLabelButton(specs[i].Id, specs[i].Icon, specs[i].Label,
+                    active, false, false, 22.0f, specs[i].Tooltip))
+            {
+                ToggleBottomTool(specs[i].Tab);
+            }
+            if (active)
+            {
+                const ImVec2 a = ImGui::GetItemRectMin();
+                const ImVec2 b = ImGui::GetItemRectMax();
+                dl->AddLine(ImVec2(a.x + 2.0f, b.y), ImVec2(b.x - 2.0f, b.y),
+                    ColorU32FromHex(EditorColors::AccentOrange), 2.0f);
+            }
+        }
+
+        ImGui::EndChild();
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
+    }
+
+    void Editor::RenderStatusBar()
+    {
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ColorFromHex(EditorColors::BackgroundBase));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 0.0f));
+        ImGui::BeginChild("##status_bar", ImVec2(0.0f, EditorMetrics::StatusBarHeight), false,
+            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+
+        const float midY = ImGui::GetWindowPos().y + EditorMetrics::StatusBarHeight * 0.5f;
+        const std::string version(GetEngineVersionString());
+
+        float fps = ImGui::GetIO().Framerate;
+        if (fps <= 0.0f && m_LastDeltaSeconds > 1e-6f)
+            fps = 1.0f / m_LastDeltaSeconds;
+        const int fpsRounded = fps > 0.0f ? static_cast<int>(std::lround(fps)) : 0;
+
+        const char* backend = (m_ActiveRenderer && m_ActiveRenderer->IsReady())
+            ? "OpenGL 3.3"
+            : "No Renderer";
+
+        std::string leftText = "MOFAI ENGINE v" + version;
+        if (HasActiveProject() && GetActiveProject())
+            leftText += "  |  " + GetActiveProject()->GetSettings().Name;
+
+        std::string rightText = std::to_string(fpsRounded) + " FPS  |  " + backend + "  |  v" + version;
+
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const ImVec2 leftSize = ImGui::CalcTextSize(leftText.c_str());
+        dl->AddText(ImVec2(ImGui::GetWindowPos().x + 10.0f, midY - leftSize.y * 0.5f),
+            ColorU32FromHex(EditorColors::TextMuted), leftText.c_str());
+
+        const ImVec2 rightSize = ImGui::CalcTextSize(rightText.c_str());
+        const float rightX = ImGui::GetWindowPos().x + ImGui::GetWindowSize().x - rightSize.x - 10.0f;
+        if (rightX > ImGui::GetWindowPos().x + leftSize.x + 28.0f)
+        {
+            dl->AddText(ImVec2(rightX, midY - rightSize.y * 0.5f),
+                ColorU32FromHex(EditorColors::TextSecondary), rightText.c_str());
+        }
+
+        ImGui::EndChild();
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
+    }
+
+    void Editor::RenderAboutDialog()
+    {
+        if (m_AboutDialogRequested)
+        {
+            ImGui::OpenPopup("About Mofai Engine##EditorAbout");
+            m_AboutDialogRequested = false;
+        }
+        if (ImGui::BeginPopupModal("About Mofai Engine##EditorAbout", nullptr,
+                ImGuiWindowFlags_AlwaysAutoResize))
+        {
+            DrawInlineIcon(UiIcon::LogoM, 24.0f, ColorU32FromHex(EditorColors::AccentOrange));
+            ImGui::SameLine(0.0f, 8.0f);
+            ImGui::TextColored(ColorFromHex(EditorColors::TextPrimary),
+                "MOFAI ENGINE v%.*s",
+                static_cast<int>(GetEngineVersionString().size()),
+                GetEngineVersionString().data());
+            ImGui::Separator();
+            ImGui::TextUnformatted("Native modular C++20 game engine and editor.");
+            ImGui::Text("Renderer backend: %s",
+                (m_ActiveRenderer && m_ActiveRenderer->IsReady()) ? "OpenGL 3.3" : "Not initialized");
+            ImGui::Spacing();
+            if (ImGui::Button("Close", ImVec2(90.0f, 0.0f)))
+                ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
     }
 
     void Editor::RenderDockspace()
@@ -3652,16 +4180,68 @@ namespace Mofai::Editor
         ImGui::Begin("Mofai Editor Dockspace", nullptr, flags);
         ImGui::PopStyleVar(3);
 
+        // Row 1: Application Menu Bar + Workspace Mode Selector matching Agent/NewEditor.webp.
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f, 7.0f));
         if (ImGui::BeginMenuBar())
         {
-            // Orange M brand logo + title matching Agent/NewEditor.webp.
             ImGui::Dummy(ImVec2(4.0f, 0.0f));
             DrawInlineIcon(UiIcon::LogoM, 18.0f, ColorU32FromHex(EditorColors::AccentOrange));
-            ImGui::SameLine(0.0f, 5.0f);
+            ImGui::SameLine(0.0f, 6.0f);
             ImGui::TextColored(ColorFromHex(EditorColors::TextPrimary), "MOFAI ENGINE");
-            ImGui::SameLine(0.0f, 14.0f);
+            ImGui::SameLine(0.0f, 16.0f);
 
+            // Menu order matches NewTask.md Section 4: Scene Project Edit View Build Tools Help.
+            if (ImGui::BeginMenu("Scene"))
+            {
+                if (ImGui::MenuItem("New Scene"))
+                {
+                    std::string error;
+                    if (!NewScene(&error)) AddConsoleMessage("New scene failed: " + error);
+                }
+                if (ImGui::MenuItem("Open Scene..."))
+                    RequestSceneFileDialog(false);
+                if (ImGui::MenuItem("Import Scene..."))
+                    RequestSceneFileDialog(true);
+                ImGui::Separator();
+                if (ImGui::MenuItem("Save Scene", "Ctrl+S", false,
+                        m_PlayState == PlayState::Editing && HasActiveProject()))
+                {
+                    if (m_SceneFile.empty())
+                        RequestSaveSceneDialog();
+                    else
+                    {
+                        std::string error;
+                        if (!SaveScene(&error)) AddConsoleMessage("Save scene failed: " + error);
+                    }
+                }
+                if (ImGui::MenuItem("Save Scene As...", "Ctrl+Shift+S", false,
+                        m_PlayState == PlayState::Editing && HasActiveProject()))
+                    RequestSaveSceneDialog();
+                ImGui::Separator();
+                if (ImGui::MenuItem("Create Entity...", nullptr, false,
+                        m_PlayState == PlayState::Editing && m_ActiveScene))
+                    m_ObjectCreationWindow.Open();
+                if (ImGui::MenuItem("Create Empty Entity", nullptr, false,
+                        m_PlayState == PlayState::Editing && m_ActiveScene))
+                {
+                    std::string error;
+                    if (!CreateEmptyEntity(&error))
+                        AddConsoleMessage("Create entity failed: " + error);
+                }
+                if (ImGui::MenuItem("Duplicate Selected", "Ctrl+D", false,
+                        m_PlayState == PlayState::Editing && m_ActiveScene && !m_SelectedEntities.empty()))
+                {
+                    std::string error;
+                    if (!DuplicateSelected(&error)) AddConsoleMessage("Duplicate failed: " + error);
+                }
+                if (ImGui::MenuItem("Delete Selected", "Delete", false,
+                        m_PlayState == PlayState::Editing && m_ActiveScene && !m_SelectedEntities.empty()))
+                {
+                    std::string error;
+                    if (!DeleteSelected(&error)) AddConsoleMessage("Delete failed: " + error);
+                }
+                ImGui::EndMenu();
+            }
             if (ImGui::BeginMenu("Project"))
             {
                 if (ImGui::MenuItem("New Project..."))
@@ -3694,9 +4274,7 @@ namespace Mofai::Editor
                     ShowProjectHub(true);
                 if (ImGui::MenuItem("Close Project", nullptr, false,
                         HasActiveProject() || IsTransientProjectRoot()))
-                {
                     CloseProject();
-                }
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu("Edit"))
@@ -3715,6 +4293,18 @@ namespace Mofai::Editor
                     if (!Redo(&error)) AddConsoleMessage("Redo failed: " + error);
                 }
                 ImGui::Separator();
+                if (ImGui::MenuItem("Copy", "Ctrl+C", false, editing && !m_SelectedEntities.empty()))
+                {
+                    std::string error;
+                    if (!CopySelectedEntities(&error) && !error.empty())
+                        AddConsoleMessage("Copy failed: " + error);
+                }
+                if (ImGui::MenuItem("Paste", "Ctrl+V", false, editing && HasClipboardEntities()))
+                {
+                    std::string error;
+                    if (!PasteEntities({}, &error) && !error.empty())
+                        AddConsoleMessage("Paste failed: " + error);
+                }
                 if (ImGui::MenuItem("Duplicate Selected", "Ctrl+D", false,
                         editing && !m_SelectedEntities.empty()))
                 {
@@ -3729,48 +4319,24 @@ namespace Mofai::Editor
                 }
                 ImGui::EndMenu();
             }
-            if (ImGui::BeginMenu("Scene"))
+            if (ImGui::BeginMenu("View"))
             {
-                if (ImGui::MenuItem("Save Scene", "Ctrl+S", false,
-                        m_PlayState == PlayState::Editing && HasActiveProject()))
+                if (ImGui::MenuItem("Reset Layout"))
+                    ResetLayout();
+                if (ImGui::MenuItem("Maximize Viewport", nullptr, m_ViewportMaximized))
+                    ToggleViewportMaximize();
+                ImGui::Separator();
+                for (EditorPanel* panel : m_Panels)
                 {
-                    if (m_SceneFile.empty())
-                        RequestSaveSceneDialog();
-                    else
-                    {
-                        std::string error;
-                        if (!SaveScene(&error)) AddConsoleMessage("Save scene failed: " + error);
-                    }
+                    bool open = panel->IsOpen();
+                    if (ImGui::MenuItem(panel->GetName(), nullptr, open))
+                        (void)SetPanelVisible(panel->GetName(), !open);
                 }
-                if (ImGui::MenuItem("Save Scene As...", "Ctrl+Shift+S", false,
-                        m_PlayState == PlayState::Editing && HasActiveProject()))
-                {
-                    RequestSaveSceneDialog();
-                }
-                if (ImGui::MenuItem("Create Entity...", nullptr, false,
-                        m_PlayState == PlayState::Editing && m_ActiveScene))
-                {
-                    m_ObjectCreationWindow.Open();
-                }
-                if (ImGui::MenuItem("Create Empty Entity", nullptr, false,
-                        m_PlayState == PlayState::Editing && m_ActiveScene))
-                {
-                    std::string error;
-                    if (!CreateEmptyEntity(&error))
-                        AddConsoleMessage("Create entity failed: " + error);
-                }
-                if (ImGui::MenuItem("Duplicate Selected", "Ctrl+D", false,
-                        m_PlayState == PlayState::Editing && m_ActiveScene && !m_SelectedEntities.empty()))
-                {
-                    std::string error;
-                    if (!DuplicateSelected(&error)) AddConsoleMessage("Duplicate failed: " + error);
-                }
-                if (ImGui::MenuItem("Delete Selected", "Delete", false,
-                        m_PlayState == PlayState::Editing && m_ActiveScene && !m_SelectedEntities.empty()))
-                {
-                    std::string error;
-                    if (!DeleteSelected(&error)) AddConsoleMessage("Delete failed: " + error);
-                }
+                ImGui::Separator();
+                if (ImGui::MenuItem("Physics Debug", nullptr, m_ShowPhysicsDebug))
+                    m_ShowPhysicsDebug = !m_ShowPhysicsDebug;
+                if (ImGui::MenuItem("Camera Preview", nullptr, m_ShowCameraPreview))
+                    m_ShowCameraPreview = !m_ShowCameraPreview;
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu("Build"))
@@ -3788,8 +4354,8 @@ namespace Mofai::Editor
                 }
                 if (ImGui::MenuItem("Stop Game Process", nullptr, false, m_GameProcess.HasProcess()))
                     StopProject();
-
-                if (ImGui::MenuItem("Generate Reflection Metadata", nullptr, false, !projectRoot.empty() && !m_BuildInProgress))
+                if (ImGui::MenuItem("Generate Reflection Metadata", nullptr, false,
+                        !projectRoot.empty() && !m_BuildInProgress))
                 {
                     Scripting::ScriptEngine engine(projectRoot);
                     const auto result = engine.GenerateProjectReflection(projectRoot);
@@ -3805,105 +4371,100 @@ namespace Mofai::Editor
                             AddConsoleMessage(line);
                     }
                 }
+                ImGui::Separator();
+                if (ImGui::MenuItem("Production & Export"))
+                    (void)SetPanelVisible("Production", true);
                 ImGui::EndMenu();
             }
-            ImGui::SameLine(0.0f, 12.0f);
-            const ImVec2 tbSize{24.0f, 22.0f};
-            const auto tool = m_ViewportController.GetGizmoTool();
-            if (IconButton("##tb_t", UiIcon::Translate, tbSize, tool == GizmoTool::Translate, "Translate (W)"))
-                m_ViewportController.SetGizmoTool(GizmoTool::Translate);
-            ImGui::SameLine(0.0f, 2.0f);
-            if (IconButton("##tb_r", UiIcon::Rotate, tbSize, tool == GizmoTool::Rotate, "Rotate (E)"))
-                m_ViewportController.SetGizmoTool(GizmoTool::Rotate);
-            ImGui::SameLine(0.0f, 2.0f);
-            if (IconButton("##tb_s", UiIcon::Scale, tbSize, tool == GizmoTool::Scale, "Scale (R)"))
-                m_ViewportController.SetGizmoTool(GizmoTool::Scale);
-            ImGui::SameLine(0.0f, 4.0f);
-            const bool isWorld = m_ViewportController.GetGizmoSpace() == GizmoSpace::World;
-            if (IconButton("##tb_space", UiIcon::Pivot, tbSize, !isWorld, isWorld ? "World Space (X)" : "Local Space (X)"))
-                m_ViewportController.SetGizmoSpace(isWorld ? GizmoSpace::Local : GizmoSpace::World);
-            ImGui::SameLine(0.0f, 2.0f);
-            TransformSnapSettings snap = m_ViewportController.GetSnapSettings();
-            if (IconButton("##tb_snap", UiIcon::Snap, tbSize, snap.Enabled, "Toggle Snapping"))
+            if (ImGui::BeginMenu("Tools"))
             {
-                snap.Enabled = !snap.Enabled;
-                m_ViewportController.SetSnapSettings(snap);
+                if (ImGui::MenuItem("C++ Editor"))
+                    (void)GetOrCreateCodeEditorPanel();
+                if (ImGui::MenuItem("Action Map"))
+                    OpenActionMapPanel(false);
+                if (ImGui::MenuItem("Object Creation..."))
+                    m_ObjectCreationWindow.Open();
+                ImGui::Separator();
+                if (ImGui::MenuItem("Material Editor"))
+                    (void)SetPanelVisible("Material", true);
+                if (ImGui::MenuItem("Terrain Editor"))
+                    (void)SetPanelVisible("Terrain", true);
+                if (ImGui::MenuItem("UI Editor"))
+                    (void)SetPanelVisible("UI", true);
+                if (ImGui::MenuItem("Navigation"))
+                    (void)SetPanelVisible("Navigation", true);
+                ImGui::EndMenu();
             }
-            ImGui::SameLine(0.0f, 2.0f);
-            if (IconButton("##tb_phys", UiIcon::Physics, tbSize, m_ShowPhysicsDebug, "Toggle Physics Debug"))
-                m_ShowPhysicsDebug = !m_ShowPhysicsDebug;
-            ImGui::SameLine(0.0f, 2.0f);
-            if (IconButton("##tb_cam", UiIcon::Camera, tbSize, m_ShowCameraPreview, "Toggle Camera Preview"))
-                m_ShowCameraPreview = !m_ShowCameraPreview;
-            ImGui::SameLine(0.0f, 2.0f);
-            if (ImGui::SmallButton("C++"))
-                (void)GetOrCreateCodeEditorPanel();
+            if (ImGui::BeginMenu("Help"))
+            {
+                if (ImGui::MenuItem("About Mofai Engine"))
+                    m_AboutDialogRequested = true;
+                ImGui::EndMenu();
+            }
 
-            // Right-aligned Play / Save / Export / Production cluster matching Agent/NewEditor.webp.
-            const float rightClusterWidth = 310.0f;
-            const float availRight = ImGui::GetContentRegionAvail().x;
-            if (availRight > rightClusterWidth)
-                ImGui::SameLine(ImGui::GetCursorPosX() + availRight - rightClusterWidth);
-            else
-                ImGui::SameLine(0.0f, 12.0f);
-
-            const bool canPlay = m_PlayState != PlayState::Playing && m_ActiveRenderer && GetAssetRegistry();
-            if (m_PlayState == PlayState::Playing)
-            {
-                if (ImGui::SmallButton("Pause")) PausePlay();
-                ImGui::SameLine(0.0f, 3.0f);
-                if (ImGui::SmallButton("Stop")) StopPlay();
-            }
-            else
-            {
-                ImGui::PushStyleColor(ImGuiCol_Button, ColorFromHex(EditorColors::ElevatedSurface));
-                ImGui::PushStyleColor(ImGuiCol_Text, ColorFromHex(EditorColors::TextPrimary));
-                if (ImGui::SmallButton(m_PlayState == PlayState::Paused ? "Resume" : "Play") && canPlay)
-                {
-                    std::string error;
-                    if (!StartPlay(&error)) AddConsoleMessage("Play failed: " + error);
-                }
-                ImGui::PopStyleColor(2);
-                if (m_PlayState == PlayState::Paused)
-                {
-                    ImGui::SameLine(0.0f, 3.0f);
-                    if (ImGui::SmallButton("Stop")) StopPlay();
-                }
-            }
-            ImGui::SameLine(0.0f, 6.0f);
-            if (ImGui::SmallButton("Save") && m_PlayState == PlayState::Editing && HasActiveProject())
-            {
-                if (m_SceneFile.empty())
-                    RequestSaveSceneDialog();
-                else
-                {
-                    std::string error;
-                    if (!SaveScene(&error)) AddConsoleMessage("Save scene failed: " + error);
-                }
-            }
-            ImGui::SameLine(0.0f, 6.0f);
-            if (ImGui::SmallButton("Export"))
-                (void)SetPanelVisible("Production", true);
-            ImGui::SameLine(0.0f, 6.0f);
-            ImGui::PushStyleColor(ImGuiCol_Button, ColorFromHex(EditorColors::AccentTint));
-            ImGui::PushStyleColor(ImGuiCol_Border, ColorFromHex(EditorColors::AccentOrange));
-            ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-            if (ImGui::SmallButton("Production"))
-                (void)SetPanelVisible("Production", true);
+            // Workspace mode selector in top menu bar matching Agent/NewEditor.webp:
+            // 2D | 3D | Script | World Space
+            ImGui::SameLine(0.0f, 18.0f);
             ImGui::PopStyleVar();
-            ImGui::PopStyleColor(2);
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f, 3.0f));
+            const float menuBarMidY = ImGui::GetWindowPos().y + (ImGui::GetWindowHeight() - 22.0f) * 0.5f;
+            ImGui::SetCursorScreenPos(ImVec2(ImGui::GetCursorScreenPos().x, menuBarMidY));
+
+            ImDrawList* mbDl = ImGui::GetWindowDrawList();
+            const ImVec2 sepPos = ImGui::GetCursorScreenPos();
+            mbDl->AddLine(ImVec2(sepPos.x, sepPos.y + 2.0f), ImVec2(sepPos.x, sepPos.y + 20.0f),
+                ColorU32FromHex(EditorColors::BorderStrong));
+            ImGui::Dummy(ImVec2(8.0f, 22.0f));
+            ImGui::SameLine(0.0f, 4.0f);
+
+            if (IconLabelButton("##ws_2d", UiIcon::Mode2D, "2D",
+                    m_WorkspaceMode == EditorWorkspaceMode::Mode2D, false, true, 22.0f,
+                    "2D Orthographic Workspace"))
+                SetWorkspaceMode(EditorWorkspaceMode::Mode2D);
+            ImGui::SameLine(0.0f, 3.0f);
+            if (IconLabelButton("##ws_3d", UiIcon::Cube, "3D",
+                    m_WorkspaceMode == EditorWorkspaceMode::Mode3D, false, true, 22.0f,
+                    "3D Perspective Workspace"))
+                SetWorkspaceMode(EditorWorkspaceMode::Mode3D);
+            ImGui::SameLine(0.0f, 3.0f);
+            if (IconLabelButton("##ws_script", UiIcon::Code, "Script",
+                    m_WorkspaceMode == EditorWorkspaceMode::Script, false, true, 22.0f,
+                    "Script / C++ Editor Workspace"))
+                SetWorkspaceMode(EditorWorkspaceMode::Script);
+            ImGui::SameLine(0.0f, 3.0f);
+            if (IconLabelButton("##ws_world", UiIcon::Globe, "World Space",
+                    m_WorkspaceMode == EditorWorkspaceMode::WorldSpace, false, true, 22.0f,
+                    "World Space Editing Mode"))
+                SetWorkspaceMode(EditorWorkspaceMode::WorldSpace);
 
             ImGui::EndMenuBar();
         }
         ImGui::PopStyleVar();
 
+        // Row 2: Main Editor Toolbar.
+        RenderMainToolbar();
+
+        // Row 3: Scene Tab Bar.
         RenderSceneTabBar();
 
+        // Middle: Main DockSpace reserving exact height for Bottom Tab Bar + Status Bar.
         BuildDockLayout(m_ResetLayoutRequested);
         m_ResetLayoutRequested = false;
+        const float bottomChrome = EditorMetrics::BottomTabBarHeight + EditorMetrics::StatusBarHeight;
+        const float dockHeight = std::max(1.0f, ImGui::GetContentRegionAvail().y - bottomChrome);
         if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_DockingEnable)
-            ImGui::DockSpace(ImGui::GetID(DockspaceName), ImVec2(0.0f, 0.0f),
+            ImGui::DockSpace(ImGui::GetID(DockspaceName), ImVec2(0.0f, dockHeight),
                 ImGuiDockNodeFlags_PassthruCentralNode);
+        else
+            ImGui::Dummy(ImVec2(0.0f, dockHeight));
+
+        // Row 4: Thin full-width bottom editor tab bar (Cinematic | Animator | Audio | Particles).
+        RenderBottomTabBar();
+
+        // Row 5: Bottom status bar with live engine version, FPS, and renderer backend.
+        RenderStatusBar();
+
+        RenderAboutDialog();
         ImGui::End();
     }
 }

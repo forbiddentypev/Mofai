@@ -4,6 +4,7 @@
 #include "AssetBrowserModel.h"
 #include "CodeEditorPanel.h"
 #include "Editor.h"
+#include "EditorTheme.h"
 #include "MaterialAuthoring.h"
 #include "ShaderAuthoring.h"
 
@@ -21,18 +22,18 @@ namespace Mofai::Editor
 {
     namespace
     {
-        // Palette mirrors MofaiTheme.cpp so the browser stays within the warm charcoal/copper identity.
-        constexpr unsigned int WarmGraphite = 0x28231F;
-        constexpr unsigned int DarkBronze = 0x382B22;
-        constexpr unsigned int MutedCopper = 0x80502E;
-        constexpr unsigned int MofaiOrange = 0xF28A24;
-        constexpr unsigned int Amber = 0xFFAD50;
-        constexpr unsigned int WarmIvory = 0xEAE2D8;
+        // Palette mirrors EditorColors so Asset Browser matches Agent/NewEditor.webp.
+        constexpr unsigned int WarmGraphite = EditorColors::ElevatedSurface;
+        constexpr unsigned int DarkBronze = EditorColors::BackgroundBase;
+        constexpr unsigned int MutedCopper = EditorColors::BorderStrong;
+        constexpr unsigned int MofaiOrange = EditorColors::AccentOrange;
+        constexpr unsigned int Amber = EditorColors::AccentOrangeHover;
+        constexpr unsigned int WarmIvory = EditorColors::TextPrimary;
 
-        constexpr unsigned int TileBackground = 0x231F1C;
-        constexpr unsigned int TileHovered = 0x322A24;
-        constexpr unsigned int TileSelected = 0x3A2A1D;
-        constexpr unsigned int IconDefault = 0xDCD2C6;
+        constexpr unsigned int TileBackground = EditorColors::ElevatedSurface;
+        constexpr unsigned int TileHovered = EditorColors::HoverSurface;
+        constexpr unsigned int TileSelected = EditorColors::AccentTint;
+        constexpr unsigned int IconDefault = EditorColors::TextSecondary;
 
         constexpr float TileHeight = 112.0f;
         constexpr float IconBoxSize = 54.0f;

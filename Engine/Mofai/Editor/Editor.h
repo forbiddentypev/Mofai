@@ -56,6 +56,23 @@ namespace Mofai::Editor
 {
     enum class PlayState { Editing, Playing, Paused };
 
+    enum class EditorWorkspaceMode
+    {
+        Mode2D,
+        Mode3D,
+        Script,
+        WorldSpace
+    };
+
+    enum class BottomToolTab
+    {
+        None,
+        Cinematic,
+        Animator,
+        Audio,
+        Particles
+    };
+
     enum class FocusedEditorPanel
     {
         None,
@@ -446,6 +463,14 @@ namespace Mofai::Editor
         [[nodiscard]] bool IsProjectBuildOutdated() const;
         [[nodiscard]] bool SetPanelVisible(std::string_view panelName, bool visible) noexcept;
         [[nodiscard]] bool IsPanelVisible(std::string_view panelName) const noexcept;
+        [[nodiscard]] EditorWorkspaceMode GetWorkspaceMode() const noexcept { return m_WorkspaceMode; }
+        void SetWorkspaceMode(EditorWorkspaceMode mode) noexcept;
+        [[nodiscard]] BottomToolTab GetActiveBottomTool() const noexcept { return m_ActiveBottomTool; }
+        void SetActiveBottomTool(BottomToolTab tab) noexcept;
+        void ToggleBottomTool(BottomToolTab tab) noexcept;
+        [[nodiscard]] bool IsViewportMaximized() const noexcept { return m_ViewportMaximized; }
+        void SetViewportMaximized(bool maximized) noexcept { m_ViewportMaximized = maximized; }
+        void ToggleViewportMaximize() noexcept { m_ViewportMaximized = !m_ViewportMaximized; }
         [[nodiscard]] ActionMapPanel& GetActionMapPanel() noexcept { return m_ActionMapPanel; }
         [[nodiscard]] const ActionMapPanel& GetActionMapPanel() const noexcept { return m_ActionMapPanel; }
         // Opens the Project -> Action Map panel, optionally starting the New Action Map dialog.
@@ -547,6 +572,12 @@ namespace Mofai::Editor
         void SyncActiveDocumentFilePath(const std::filesystem::path& file);
         [[nodiscard]] std::string CaptureSceneSnapshotFor(const Scene& scene) const;
         void RenderSceneTabBar();
+        void RenderMainToolbar();
+        void RenderBottomTabBar();
+        void RenderStatusBar();
+        void RenderAboutDialog();
+        void SyncActiveBottomToolFromPanels() noexcept;
+        [[nodiscard]] EditorPanel* FindBottomToolPanel(BottomToolTab tab) noexcept;
         void RenderSceneClosePrompt();
         void RenderSceneFileDialog();
         void RequestCloseSceneDocument(std::size_t index);
@@ -664,6 +695,13 @@ namespace Mofai::Editor
         unsigned int m_CodeEditorDockId = 0;
         unsigned int m_GameDockId = 0;
         unsigned int m_ProjectSettingsDockId = 0;
+        unsigned int m_BottomToolDockId = 0;
+        unsigned int m_BottomLeftDockId = 0;
+        EditorWorkspaceMode m_WorkspaceMode = EditorWorkspaceMode::Mode3D;
+        BottomToolTab m_ActiveBottomTool = BottomToolTab::None;
+        bool m_ViewportMaximized = false;
+        bool m_AboutDialogRequested = false;
+        float m_LastDeltaSeconds = 0.0f;
         std::array<EditorPanel*, 16> m_Panels;
         bool m_PanelRenderInProgress = false;
         bool m_SceneFileDialogImport = false;

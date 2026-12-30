@@ -2,6 +2,7 @@
 #include "EditorDock.h"
 #include "Editor.h"
 #include "EditorSelection.h"
+#include "EditorTheme.h"
 #include "MaterialAuthoring.h"
 #include "ViewportController.h"
 
@@ -17,6 +18,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <system_error>
@@ -1241,18 +1243,30 @@ namespace Mofai::Editor
         auto& registry = scene.GetRegistry();
 
         std::vector<Entity> selected;
-        if (context.SelectedEntities)
+        if (m_Locked && m_LockedEntity && registry.IsAlive(m_LockedEntity))
         {
-            for (const Entity candidate : *context.SelectedEntities)
-            {
-                if (candidate && registry.IsAlive(candidate) &&
-                    std::find(selected.begin(), selected.end(), candidate) == selected.end())
-                    selected.push_back(candidate);
-            }
+            selected.push_back(m_LockedEntity);
         }
-        if (selected.empty() && context.Selection && *context.Selection &&
-            registry.IsAlive(*context.Selection))
-            selected.push_back(*context.Selection);
+        else
+        {
+            if (m_Locked)
+            {
+                m_Locked = false;
+                m_LockedEntity = {};
+            }
+            if (context.SelectedEntities)
+            {
+                for (const Entity candidate : *context.SelectedEntities)
+                {
+                    if (candidate && registry.IsAlive(candidate) &&
+                        std::find(selected.begin(), selected.end(), candidate) == selected.end())
+                        selected.push_back(candidate);
+                }
+            }
+            if (selected.empty() && context.Selection && *context.Selection &&
+                registry.IsAlive(*context.Selection))
+                selected.push_back(*context.Selection);
+        }
         if (selected.empty())
         {
             ImGui::TextUnformatted("Select an entity to inspect its properties.");
@@ -1267,14 +1281,44 @@ namespace Mofai::Editor
         }
 
         const Entity entity = selected.front();
+
+        // Inspector search field matching Agent/NewEditor.webp.
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::InputTextWithHint("##InspectorSearch", "Search", m_SearchFilter, sizeof(m_SearchFilter));
+
+        const auto matchesFilter = [&](const char* sectionName) -> bool {
+            if (!m_SearchFilter[0])
+                return true;
+            std::string hay(sectionName);
+            std::string needle(m_SearchFilter);
+            for (char& ch : hay) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            for (char& ch : needle) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            return hay.find(needle) != std::string::npos;
+        };
+
+        // Selected entity icon + name + lock toggle matching Agent/NewEditor.webp.
+        UiIcon entityIcon = UiIcon::Cube;
+        if (registry.Has<CameraComponent>(entity))
+            entityIcon = UiIcon::Camera;
+        DrawInlineIcon(entityIcon, 16.0f, ColorU32FromHex(EditorColors::TextSecondary));
+        ImGui::SameLine(0.0f, 6.0f);
         char nameBuffer[128] = {};
         const std::string currentName(scene.GetName(entity));
         std::snprintf(nameBuffer, sizeof(nameBuffer), "%s", currentName.c_str());
         const std::string fallbackName = GetEntityDisplayName(scene, entity);
-        if (ImGui::InputTextWithHint("Name", fallbackName.c_str(), nameBuffer, sizeof(nameBuffer)))
+        const float lockBtnW = 24.0f;
+        ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x - lockBtnW - ImGui::GetStyle().ItemSpacing.x));
+        if (ImGui::InputTextWithHint("##EntityName", fallbackName.c_str(), nameBuffer, sizeof(nameBuffer)))
             scene.SetName(entity, nameBuffer);
         if (ImGui::IsItemDeactivatedAfterEdit() && context.Owner)
             context.Owner->NotifySceneChanged("Rename Entity");
+        ImGui::SameLine();
+        if (IconButton("##InspectorLock", UiIcon::Lock, ImVec2(lockBtnW, ImGui::GetFrameHeight()),
+                m_Locked, m_Locked ? "Unlock Inspector Target" : "Lock Inspector to Entity"))
+        {
+            m_Locked = !m_Locked;
+            m_LockedEntity = m_Locked ? entity : Entity{};
+        }
         ImGui::TextDisabled("Entity %s", GetEntityHandleLabel(entity).c_str());
 
         if (!registry.Has<Transform>(entity))
@@ -1288,7 +1332,7 @@ namespace Mofai::Editor
             ? context.Viewport->GetSnapSettings()
             : TransformSnapSettings{};
         ImGui::Separator();
-        if (ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen))
+        if (matchesFilter("Transform") && ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen))
         {
             Transform& transform = registry.Get<Transform>(entity);
             if (ImGui::DragFloat3("Position", &transform.Position.x, 0.05f) && snap.Enabled)
@@ -1391,16 +1435,25 @@ namespace Mofai::Editor
         }
 
         ImGui::Separator();
-        DrawSceneInstanceInspector(context, entity);
-        DrawScriptInspector(context, entity);
-        DrawRenderableInspector(context, entity);
-        DrawRigidBodyInspector(context, entity);
-        DrawCharacterControllerInspector(context, entity);
-        DrawCameraInspector(context, entity);
-        DrawAudioSourceInspector(context, entity);
-        DrawAnimatorInspector(context, entity);
-        DrawParticleEmitterInspector(context, entity);
-        if (registry.Has<NavigationAgentComponent>(entity))
+        if (matchesFilter("Scene Instance"))
+            DrawSceneInstanceInspector(context, entity);
+        if (matchesFilter("Scripts"))
+            DrawScriptInspector(context, entity);
+        if (matchesFilter("Renderable Mesh Material Primitives"))
+            DrawRenderableInspector(context, entity);
+        if (matchesFilter("RigidBody Physics Collider"))
+            DrawRigidBodyInspector(context, entity);
+        if (matchesFilter("Character Controller Physics"))
+            DrawCharacterControllerInspector(context, entity);
+        if (matchesFilter("Camera"))
+            DrawCameraInspector(context, entity);
+        if (matchesFilter("Audio Source"))
+            DrawAudioSourceInspector(context, entity);
+        if (matchesFilter("Animator Animation"))
+            DrawAnimatorInspector(context, entity);
+        if (matchesFilter("Particle Emitter"))
+            DrawParticleEmitterInspector(context, entity);
+        if (matchesFilter("Navigation Agent") && registry.Has<NavigationAgentComponent>(entity))
         {
             auto& agent = registry.Get<NavigationAgentComponent>(entity);
             ImGui::SeparatorText("Navigation Agent");

@@ -49,6 +49,13 @@ namespace Mofai::Editor
                 dl->AddPolyline(pts, 5, color, ImDrawFlags_None, std::max(2.0f, s * 0.19f));
                 break;
             }
+            case UiIcon::Cursor:
+            {
+                const ImVec2 pts[4] = {p(-0.26f, -0.38f), p(-0.26f, 0.34f), p(-0.04f, 0.14f), p(0.28f, 0.12f)};
+                dl->AddConvexPolyFilled(pts, 4, color);
+                dl->AddLine(p(-0.04f, 0.12f), p(0.14f, 0.40f), color, std::max(1.4f, t * 1.15f));
+                break;
+            }
             case UiIcon::Translate:
             {
                 dl->AddLine(p(-0.36f, 0.0f), p(0.36f, 0.0f), color, t);
@@ -304,6 +311,57 @@ namespace Mofai::Editor
                 dl->AddCircle(c, r * 0.72f, color, 16, t * 1.4f);
                 dl->AddCircleFilled(c, r * 0.24f, color);
                 break;
+            case UiIcon::Mode2D:
+                dl->AddRect(p(-0.34f, -0.34f), p(0.34f, 0.34f), color, 1.5f, ImDrawFlags_None, t);
+                dl->AddLine(p(-0.14f, -0.14f), p(0.14f, 0.14f), color, t * 0.85f);
+                dl->AddLine(p(0.14f, -0.14f), p(-0.14f, 0.14f), color, t * 0.85f);
+                break;
+            case UiIcon::Code:
+                dl->AddLine(p(-0.16f, -0.26f), p(-0.38f, 0.0f), color, t);
+                dl->AddLine(p(-0.38f, 0.0f), p(-0.16f, 0.26f), color, t);
+                dl->AddLine(p(0.16f, -0.26f), p(0.38f, 0.0f), color, t);
+                dl->AddLine(p(0.38f, 0.0f), p(0.16f, 0.26f), color, t);
+                dl->AddLine(p(0.08f, -0.30f), p(-0.08f, 0.30f), color, t * 0.9f);
+                break;
+            case UiIcon::Globe:
+                dl->AddCircle(c, r * 0.88f, color, 18, t);
+                dl->AddLine(p(-0.35f, 0.0f), p(0.35f, 0.0f), color, t * 0.85f);
+                dl->AddLine(p(0.0f, -0.35f), p(0.0f, 0.35f), color, t * 0.85f);
+                break;
+            case UiIcon::Gizmo:
+                dl->AddLine(p(-0.12f, 0.12f), p(-0.12f, -0.34f), color, t);
+                dl->AddLine(p(-0.12f, 0.12f), p(0.34f, 0.12f), color, t);
+                dl->AddLine(p(-0.12f, 0.12f), p(-0.36f, 0.34f), color, t);
+                dl->AddCircleFilled(p(-0.12f, 0.12f), s * 0.09f, color);
+                break;
+            case UiIcon::Maximize:
+                dl->AddRect(p(-0.32f, -0.32f), p(0.32f, 0.32f), color, 1.0f, ImDrawFlags_None, t);
+                dl->AddLine(p(0.08f, -0.32f), p(0.32f, -0.32f), color, t * 1.2f);
+                dl->AddLine(p(0.32f, -0.32f), p(0.32f, -0.08f), color, t * 1.2f);
+                break;
+            case UiIcon::Reset:
+                dl->PathArcTo(c, r * 0.78f, 0.8f, 5.6f, 18);
+                dl->PathStroke(color, ImDrawFlags_None, t);
+                dl->AddTriangleFilled(p(0.32f, -0.10f), p(0.14f, -0.30f), p(0.40f, -0.30f), color);
+                break;
+            case UiIcon::Target:
+                dl->AddCircle(c, r * 0.68f, color, 16, t);
+                dl->AddCircleFilled(c, r * 0.18f, color);
+                dl->AddLine(p(0.0f, -0.44f), p(0.0f, -0.22f), color, t);
+                dl->AddLine(p(0.0f, 0.22f), p(0.0f, 0.44f), color, t);
+                dl->AddLine(p(-0.44f, 0.0f), p(-0.22f, 0.0f), color, t);
+                dl->AddLine(p(0.22f, 0.0f), p(0.44f, 0.0f), color, t);
+                break;
+            case UiIcon::Warning:
+                dl->AddTriangle(p(0.0f, -0.36f), p(-0.38f, 0.32f), p(0.38f, 0.32f), color, t);
+                dl->AddLine(p(0.0f, -0.10f), p(0.0f, 0.12f), color, t);
+                dl->AddCircleFilled(p(0.0f, 0.23f), s * 0.055f, color);
+                break;
+            case UiIcon::Error:
+                dl->AddCircle(c, r * 0.86f, color, 16, t);
+                dl->AddLine(p(-0.18f, -0.18f), p(0.18f, 0.18f), color, t);
+                dl->AddLine(p(-0.18f, 0.18f), p(0.18f, -0.18f), color, t);
+                break;
         }
     }
 
@@ -357,5 +415,87 @@ namespace Mofai::Editor
         const ImVec2 pos = ImGui::GetCursorScreenPos();
         ImGui::Dummy({size, size});
         DrawUiIcon(ImGui::GetWindowDrawList(), icon, pos, {pos.x + size, pos.y + size}, color);
+    }
+
+    bool IconLabelButton(
+        const char* id,
+        UiIcon icon,
+        const char* label,
+        bool active,
+        bool showDropdown,
+        bool accentFill,
+        float height,
+        const char* tooltip,
+        ImU32 iconColor)
+    {
+        const bool hasLabel = label && label[0] != '\0';
+        const float iconSize = 14.0f;
+        const float padX = 8.0f;
+        const float gap = hasLabel ? 5.0f : 0.0f;
+        const float textW = hasLabel ? ImGui::CalcTextSize(label).x : 0.0f;
+        const float chevronW = showDropdown ? 12.0f : 0.0f;
+        const float width = padX * 2.0f + iconSize + gap + textW + chevronW;
+
+        if (active && accentFill)
+        {
+            ImGui::PushStyleColor(ImGuiCol_Button, ColorFromHex(EditorColors::AccentOrange));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ColorFromHex(EditorColors::AccentOrangeHover));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ColorFromHex(EditorColors::AccentOrangeActive));
+            ImGui::PushStyleColor(ImGuiCol_Border, ColorFromHex(EditorColors::AccentOrange));
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+        }
+        else if (active)
+        {
+            ImGui::PushStyleColor(ImGuiCol_Button, ColorFromHex(EditorColors::AccentTint));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ColorFromHex(EditorColors::AccentOrange, 0.35f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ColorFromHex(EditorColors::AccentOrangeActive, 0.55f));
+            ImGui::PushStyleColor(ImGuiCol_Border, ColorFromHex(EditorColors::AccentOrange));
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+        }
+        else
+        {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ColorFromHex(EditorColors::HoverSurface));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ColorFromHex(EditorColors::ActiveSurface));
+            ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0, 0, 0, 0));
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+        }
+
+        const bool clicked = ImGui::Button(id, ImVec2(width, height));
+        const ImVec2 bMin = ImGui::GetItemRectMin();
+        const ImVec2 bMax = ImGui::GetItemRectMax();
+        const float midY = (bMin.y + bMax.y) * 0.5f;
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+
+        const ImU32 fgText = (active && accentFill)
+            ? ColorU32FromHex(0x111317)
+            : ColorU32FromHex(active ? EditorColors::TextPrimary : EditorColors::TextSecondary);
+        const ImU32 fgIcon = iconColor != 0
+            ? iconColor
+            : ((active && accentFill)
+                ? ColorU32FromHex(0x111317)
+                : ColorU32FromHex(active ? EditorColors::AccentOrange : EditorColors::TextSecondary));
+
+        const float ix = bMin.x + padX;
+        DrawUiIcon(dl, icon, ImVec2(ix, midY - iconSize * 0.5f),
+            ImVec2(ix + iconSize, midY + iconSize * 0.5f), fgIcon);
+
+        if (hasLabel)
+        {
+            const ImVec2 ts = ImGui::CalcTextSize(label);
+            dl->AddText(ImVec2(ix + iconSize + gap, midY - ts.y * 0.5f), fgText, label);
+        }
+        if (showDropdown)
+        {
+            const float cx = bMax.x - padX - 4.0f;
+            dl->AddLine(ImVec2(cx - 3.0f, midY - 1.5f), ImVec2(cx, midY + 1.8f), fgText, 1.3f);
+            dl->AddLine(ImVec2(cx, midY + 1.8f), ImVec2(cx + 3.0f, midY - 1.5f), fgText, 1.3f);
+        }
+
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor(4);
+        if (tooltip && tooltip[0] != '\0')
+            ImGui::SetItemTooltip("%s", tooltip);
+        return clicked;
     }
 }
