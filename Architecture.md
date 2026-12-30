@@ -600,9 +600,9 @@ The approved editor workspace layout is:
 - Hierarchy in the upper-right, with a clear Create action.
 - Inspector directly below Hierarchy.
 - Asset Browser and Console only in the lower-left workspace.
-- A separate, thin, full-width bottom dock for Cinematic, Animator, Audio and Particles.
+- A separate, thin, full-width bottom tab bar for Cinematic, Animator, Audio and Particles. At rest these panels remain closed; clicking a tab highlights it in orange and opens its panel in a single reused workspace immediately to the right of Asset Browser and Console (clicking the active tab again closes it).
 
-Do not place Cinematic, Animator, Audio or Particles beside the Asset Browser as a second large lower workspace. Do not reintroduce permanent Material or Terrain workspace tabs into that dock. UI and Terrain are created through the Hierarchy's Create workflow; their authoring interfaces may appear when the relevant object is selected or opened.
+Do not reintroduce permanent Material, UI or Terrain workspace tabs into that bottom bar. UI and Terrain are accessed through the Hierarchy's Create workflow and contextual menus; their authoring interfaces open on demand.
 
 Editor is a presentation and authoring layer. It must use engine systems for scene, asset, project, animation, audio, terrain, UI and particle behaviour rather than owning duplicate runtime implementations.
 
