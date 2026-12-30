@@ -44,7 +44,11 @@ namespace Mofai::Editor
     struct EditorMetrics
     {
         static constexpr float TopBarHeight = 40.0f;
+        static constexpr float MenuBarHeight = 32.0f;
+        static constexpr float ToolbarHeight = 34.0f;
         static constexpr float SceneTabHeight = 28.0f;
+        static constexpr float BottomTabBarHeight = 26.0f;
+        static constexpr float StatusBarHeight = 22.0f;
         static constexpr float ToolbarIconSize = 26.0f;
         static constexpr float PanelHeaderIconSize = 14.0f;
         static constexpr float PanelRounding = 3.0f;
@@ -55,6 +59,7 @@ namespace Mofai::Editor
     enum class UiIcon
     {
         LogoM,
+        Cursor,
         Translate,
         Rotate,
         Scale,
@@ -94,7 +99,16 @@ namespace Mofai::Editor
         StepBack,
         Plus,
         Close,
-        Settings
+        Settings,
+        Mode2D,
+        Code,
+        Globe,
+        Gizmo,
+        Maximize,
+        Reset,
+        Target,
+        Warning,
+        Error
     };
 
     [[nodiscard]] ImVec4 ColorFromHex(unsigned int hex, float alpha = 1.0f) noexcept;
@@ -119,4 +133,17 @@ namespace Mofai::Editor
 
     // Draws an inline icon + label tab/header decoration at the current cursor position.
     void DrawInlineIcon(UiIcon icon, float size, ImU32 color);
+
+    // Draws a compact toolbar/tab button with crisp vector icon, label, optional dropdown chevron,
+    // and consistent Mofai orange active styling.
+    [[nodiscard]] bool IconLabelButton(
+        const char* id,
+        UiIcon icon,
+        const char* label,
+        bool active = false,
+        bool showDropdown = false,
+        bool accentFill = false,
+        float height = 24.0f,
+        const char* tooltip = nullptr,
+        ImU32 iconColor = 0);
 }
