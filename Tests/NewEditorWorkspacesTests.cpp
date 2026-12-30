@@ -158,3 +158,88 @@ TEST_CASE("ExportGameBundle packages runtime resources and writes manifest separ
     REQUIRE_FALSE(badRes.Success);
     REQUIRE_FALSE(badRes.Error.empty());
 }
+
+TEST_CASE("Editor resting layout, workspace modes, and bottom tool tabs match reference spec")
+{
+    Mofai::Editor::Editor editor;
+
+    // Default resting workspace: only core panels open, matching Agent/NewEditor.webp.
+    REQUIRE(editor.IsPanelVisible("Viewport"));
+    REQUIRE(editor.IsPanelVisible("Hierarchy"));
+    REQUIRE(editor.IsPanelVisible("Inspector"));
+    REQUIRE(editor.IsPanelVisible("Asset Browser"));
+    REQUIRE(editor.IsPanelVisible("Console"));
+
+    REQUIRE_FALSE(editor.IsPanelVisible("Cinematics"));
+    REQUIRE_FALSE(editor.IsPanelVisible("Animator"));
+    REQUIRE_FALSE(editor.IsPanelVisible("Audio"));
+    REQUIRE_FALSE(editor.IsPanelVisible("Particle System"));
+    REQUIRE_FALSE(editor.IsPanelVisible("Material"));
+    REQUIRE_FALSE(editor.IsPanelVisible("Terrain"));
+    REQUIRE_FALSE(editor.IsPanelVisible("UI"));
+    REQUIRE(editor.GetActiveBottomTool() == Mofai::Editor::BottomToolTab::None);
+
+    // Switching bottom tabs opens only the selected panel and closes the previous one.
+    editor.ToggleBottomTool(Mofai::Editor::BottomToolTab::Cinematic);
+    REQUIRE(editor.GetActiveBottomTool() == Mofai::Editor::BottomToolTab::Cinematic);
+    REQUIRE(editor.IsPanelVisible("Cinematics"));
+    REQUIRE_FALSE(editor.IsPanelVisible("Animator"));
+    REQUIRE_FALSE(editor.IsPanelVisible("Audio"));
+    REQUIRE_FALSE(editor.IsPanelVisible("Particle System"));
+
+    editor.ToggleBottomTool(Mofai::Editor::BottomToolTab::Animator);
+    REQUIRE(editor.GetActiveBottomTool() == Mofai::Editor::BottomToolTab::Animator);
+    REQUIRE_FALSE(editor.IsPanelVisible("Cinematics"));
+    REQUIRE(editor.IsPanelVisible("Animator"));
+    REQUIRE_FALSE(editor.IsPanelVisible("Audio"));
+    REQUIRE_FALSE(editor.IsPanelVisible("Particle System"));
+
+    editor.ToggleBottomTool(Mofai::Editor::BottomToolTab::Audio);
+    REQUIRE(editor.GetActiveBottomTool() == Mofai::Editor::BottomToolTab::Audio);
+    REQUIRE_FALSE(editor.IsPanelVisible("Animator"));
+    REQUIRE(editor.IsPanelVisible("Audio"));
+
+    editor.ToggleBottomTool(Mofai::Editor::BottomToolTab::Particles);
+    REQUIRE(editor.GetActiveBottomTool() == Mofai::Editor::BottomToolTab::Particles);
+    REQUIRE_FALSE(editor.IsPanelVisible("Audio"));
+    REQUIRE(editor.IsPanelVisible("Particle System"));
+
+    // Clicking the active bottom tab again closes it cleanly.
+    editor.ToggleBottomTool(Mofai::Editor::BottomToolTab::Particles);
+    REQUIRE(editor.GetActiveBottomTool() == Mofai::Editor::BottomToolTab::None);
+    REQUIRE_FALSE(editor.IsPanelVisible("Particle System"));
+
+    // Asset Browser and Console remain open throughout bottom tab switches.
+    REQUIRE(editor.IsPanelVisible("Asset Browser"));
+    REQUIRE(editor.IsPanelVisible("Console"));
+
+    // Workspace mode switching drives camera projection, gizmo space, and script editor.
+    REQUIRE(editor.GetWorkspaceMode() == Mofai::Editor::EditorWorkspaceMode::Mode3D);
+    editor.SetWorkspaceMode(Mofai::Editor::EditorWorkspaceMode::Mode2D);
+    REQUIRE(editor.GetWorkspaceMode() == Mofai::Editor::EditorWorkspaceMode::Mode2D);
+    REQUIRE(editor.GetViewportCamera().GetProjectionType() == Mofai::ProjectionType::Orthographic);
+
+    editor.SetWorkspaceMode(Mofai::Editor::EditorWorkspaceMode::Mode3D);
+    REQUIRE(editor.GetViewportCamera().GetProjectionType() == Mofai::ProjectionType::Perspective);
+
+    editor.SetWorkspaceMode(Mofai::Editor::EditorWorkspaceMode::WorldSpace);
+    REQUIRE(editor.GetWorkspaceMode() == Mofai::Editor::EditorWorkspaceMode::WorldSpace);
+    REQUIRE(editor.GetViewportController().GetGizmoSpace() == Mofai::Editor::GizmoSpace::World);
+
+    // Viewport maximize toggle works and ResetLayout clears it plus bottom tools.
+    REQUIRE_FALSE(editor.IsViewportMaximized());
+    editor.ToggleViewportMaximize();
+    REQUIRE(editor.IsViewportMaximized());
+    editor.ToggleBottomTool(Mofai::Editor::BottomToolTab::Cinematic);
+    REQUIRE(editor.IsPanelVisible("Cinematics"));
+
+    editor.ResetLayout();
+    REQUIRE_FALSE(editor.IsViewportMaximized());
+    REQUIRE(editor.GetActiveBottomTool() == Mofai::Editor::BottomToolTab::None);
+    REQUIRE_FALSE(editor.IsPanelVisible("Cinematics"));
+    REQUIRE(editor.IsPanelVisible("Viewport"));
+    REQUIRE(editor.IsPanelVisible("Hierarchy"));
+    REQUIRE(editor.IsPanelVisible("Inspector"));
+    REQUIRE(editor.IsPanelVisible("Asset Browser"));
+    REQUIRE(editor.IsPanelVisible("Console"));
+}
