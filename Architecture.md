@@ -550,6 +550,11 @@ Runtime composes engine systems without depending on Editor. The installed runti
 
 **Purpose:** Provide the visual development environment for creating, inspecting, editing, testing and exporting Mofai projects.
 
+The bottom authoring-tab bar and status bar are implemented in the dedicated
+`EditorChrome.cpp` unit. Shared chrome metrics and dock-height calculations
+remain in `EditorTheme.h` so clipping and reserved-height behavior stay
+consistent across the Editor workspace.
+
 ```text
 Editor/
 ├── Editor.h / Editor.cpp

@@ -11,6 +11,7 @@
 - Replaced implicit Inspector reset-popup IDs with stable explicit IDs to remove ImGui assertions.
 - Resolved model asset-GUID churn after imported-material rescans so spawned model renderables retain the current registered model ID.
 - Replaced the README with a concise professional project overview, build instructions, SDK workflow, and repository layout.
+- Extracted bottom authoring-tab and status-bar rendering into `EditorChrome.cpp` and registered it as part of `MofaiEditor`.
 
 ### Verification
 

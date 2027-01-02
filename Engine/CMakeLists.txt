@@ -402,6 +402,7 @@ add_library(MofaiEditor STATIC
     Mofai/Editor/EditorTheme.cpp
     Mofai/Editor/EditorCommands.cpp
     Mofai/Editor/EditorTimeline.cpp
+    Mofai/Editor/EditorChrome.cpp
     Mofai/Editor/AssetBrowserModel.cpp
     Mofai/Editor/AssetIconCache.cpp
     Mofai/Editor/Editor.cpp
