@@ -92,9 +92,9 @@ namespace Mofai::Editor
         style.WindowBorderSize = EditorMetrics::BorderSize;
         style.ChildRounding = EditorMetrics::PanelRounding;
         style.ChildBorderSize = EditorMetrics::BorderSize;
-        style.PopupRounding = 4.0f;
+        style.PopupRounding = 6.0f;
         style.PopupBorderSize = EditorMetrics::BorderSize;
-        style.FramePadding = ImVec2(6.0f, 3.0f);
+        style.FramePadding = ImVec2(7.0f, 4.0f);
         style.FrameRounding = EditorMetrics::FrameRounding;
         style.FrameBorderSize = 0.0f;
         style.ItemSpacing = ImVec2(6.0f, 4.0f);
@@ -102,16 +102,16 @@ namespace Mofai::Editor
         style.CellPadding = ImVec2(5.0f, 3.0f);
         style.IndentSpacing = 12.0f;
         style.ScrollbarSize = 10.0f;
-        style.ScrollbarRounding = 3.0f;
+        style.ScrollbarRounding = 5.0f;
         style.GrabMinSize = 8.0f;
-        style.GrabRounding = 2.0f;
-        style.TabRounding = 2.0f;
+        style.GrabRounding = 4.0f;
+        style.TabRounding = 5.0f;
         style.TabBorderSize = 0.0f;
         style.TabBarBorderSize = 1.0f;
         style.TabBarOverlineSize = 2.0f;
         style.DockingSeparatorSize = 2.0f;
-        style.MenuItemRounding = 2.0f;
-        style.SelectableRounding = 2.0f;
+        style.MenuItemRounding = 4.0f;
+        style.SelectableRounding = 4.0f;
         style.SeparatorSize = 1.0f;
     }
 }

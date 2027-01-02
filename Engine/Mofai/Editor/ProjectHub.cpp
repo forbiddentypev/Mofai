@@ -1,5 +1,6 @@
 #include "ProjectHub.h"
 #include "Editor.h"
+#include "EditorTheme.h"
 
 #include <imgui.h>
 #include <SDL3/SDL.h>
@@ -487,7 +488,13 @@ namespace Mofai::Editor
             return;
 
         bool open = m_Visible;
-        ImGui::SetNextWindowSize(ImVec2(600.0f, 380.0f), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSizeConstraints(ImVec2(720.0f, 520.0f), ImVec2(1400.0f, 900.0f));
+        ImGui::SetNextWindowSize(ImVec2(820.0f, 620.0f), ImGuiCond_FirstUseEver);
+        const ImGuiViewport* viewport = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(
+            ImVec2(viewport->Pos.x + (viewport->Size.x - 820.0f) * 0.5f,
+                   viewport->Pos.y + (viewport->Size.y - 620.0f) * 0.5f),
+            ImGuiCond_FirstUseEver);
         if (!ImGui::Begin("Project Hub", &open))
         {
             ImGui::End();
@@ -497,12 +504,14 @@ namespace Mofai::Editor
         if (!open)
             m_Visible = false;
 
-        ImGui::TextWrapped("Create a project, open an existing Mofai project, or import an existing folder.");
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f, 8.0f));
+        ImGui::TextColored(ColorFromHex(EditorColors::AccentOrange), "MOFAI PROJECT HUB");
+        ImGui::TextWrapped("Create, open, or import a Mofai project.");
         if (IsNativeDialogPending())
             ImGui::TextDisabled("Waiting for native dialog...");
         ImGui::Separator();
 
-        if (ImGui::BeginTabBar("##ProjectHubTabs"))
+        if (ImGui::BeginTabBar("##ProjectHubTabs", ImGuiTabBarFlags_Reorderable))
         {
             if (ImGui::BeginTabItem("Create",
                     nullptr,
@@ -537,6 +546,7 @@ namespace Mofai::Editor
             ImGui::EndTabBar();
             m_RequestTabSelection = false;
         }
+        ImGui::PopStyleVar();
         ImGui::End();
     }
 }

@@ -1,5 +1,24 @@
 # Mofai Development Progress
 
+## Comprehensive Engine and Editor Refinement — 2027-01-02
+
+### In Progress
+
+- Increased top chrome, toolbar, scene-tab, bottom-tab, status-bar, and frame dimensions to eliminate descender clipping and overlapping text regions.
+- Increased Mofai window, panel, popup, tab, scrollbar, grab, and control rounding for a more professional desktop-editor presentation.
+- Centralized dock-height calculations for the bottom authoring and status chrome.
+- Expanded and centered the Project Hub with a usable minimum size and constrained responsive bounds.
+- Replaced implicit Inspector reset-popup IDs with stable explicit IDs to remove ImGui assertions.
+- Resolved model asset-GUID churn after imported-material rescans so spawned model renderables retain the current registered model ID.
+- Replaced the README with a concise professional project overview, build instructions, SDK workflow, and repository layout.
+
+### Verification
+
+- Fresh Debug configure and core target build succeeded in `build-copilot`.
+- `MofaiTests` passed.
+- `MofaiRuntimeTests` passed.
+- The model-spawn regression test passed after the asset-ID lifetime fix.
+
 Updated: 2026-12-27
 
 ## Editor Redesign, Material Uniqueness, Workspaces, Production Export & Release 0.1.3 — 2026-12-27

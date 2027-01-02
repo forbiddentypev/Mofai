@@ -1,6 +1,7 @@
 #pragma once
 
 #include <imgui.h>
+#include <algorithm>
 
 namespace Mofai::Editor
 {
@@ -43,18 +44,25 @@ namespace Mofai::Editor
 
     struct EditorMetrics
     {
-        static constexpr float TopBarHeight = 40.0f;
-        static constexpr float MenuBarHeight = 32.0f;
-        static constexpr float ToolbarHeight = 34.0f;
-        static constexpr float SceneTabHeight = 28.0f;
-        static constexpr float BottomTabBarHeight = 26.0f;
-        static constexpr float StatusBarHeight = 22.0f;
+        static constexpr float TopBarHeight = 44.0f;
+        static constexpr float MenuBarHeight = 36.0f;
+        static constexpr float ToolbarHeight = 38.0f;
+        static constexpr float SceneTabHeight = 32.0f;
+        static constexpr float BottomTabBarHeight = 30.0f;
+        static constexpr float StatusBarHeight = 24.0f;
         static constexpr float ToolbarIconSize = 26.0f;
         static constexpr float PanelHeaderIconSize = 14.0f;
-        static constexpr float PanelRounding = 3.0f;
-        static constexpr float FrameRounding = 3.0f;
+        static constexpr float PanelRounding = 6.0f;
+        static constexpr float FrameRounding = 5.0f;
         static constexpr float BorderSize = 1.0f;
     };
+
+    [[nodiscard]] inline float ComputeEditorDockHeight(float availableHeight) noexcept
+    {
+        const float chrome =
+            EditorMetrics::BottomTabBarHeight + EditorMetrics::StatusBarHeight;
+        return std::max(1.0f, availableHeight - chrome);
+    }
 
     enum class UiIcon
     {
