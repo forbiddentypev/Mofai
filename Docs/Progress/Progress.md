@@ -19,6 +19,8 @@
 - `MofaiTests` passed.
 - `MofaiRuntimeTests` passed.
 - The model-spawn regression test passed after the asset-ID lifetime fix.
+- `MofaiEditorTests` passed after the Inspector and model-ID fixes.
+- `MofaiGraphicsTests` passed after validating the responsive resting dock layout.
 
 Updated: 2026-12-27
 
