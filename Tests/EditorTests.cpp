@@ -5,6 +5,7 @@
 #include <Editor/EditorCamera.h>
 #include <Editor/EditorIcons.h>
 #include <Editor/EditorSelection.h>
+#include <Editor/EditorTheme.h>
 #include <Editor/InspectorPanel.h>
 #include <Editor/ObjectCreationWindow.h>
 #include <Editor/PrimitiveAssets.h>
@@ -108,6 +109,19 @@ namespace
         }
         ImGuiContext* Context = nullptr;
     };
+}
+
+TEST_CASE("Editor layout metrics reserve the full bottom chrome")
+{
+    REQUIRE(Mofai::Editor::ComputeEditorDockHeight(100.0f) == 46.0f);
+    REQUIRE(Mofai::Editor::ComputeEditorDockHeight(20.0f) == 1.0f);
+    REQUIRE(Mofai::Editor::EditorMetrics::MenuBarHeight >= 36.0f);
+    REQUIRE(Mofai::Editor::EditorMetrics::ToolbarHeight >= 38.0f);
+    REQUIRE(Mofai::Editor::EditorMetrics::SceneTabHeight >= 32.0f);
+    REQUIRE(Mofai::Editor::EditorMetrics::BottomTabBarHeight >= 30.0f);
+    REQUIRE(Mofai::Editor::EditorMetrics::StatusBarHeight >= 24.0f);
+    REQUIRE(Mofai::Editor::EditorMetrics::PanelRounding >= 6.0f);
+    REQUIRE(Mofai::Editor::EditorMetrics::FrameRounding >= 5.0f);
 }
 
 TEST_CASE("Editor SVG icons embed and rasterize to tintable RGBA artwork")

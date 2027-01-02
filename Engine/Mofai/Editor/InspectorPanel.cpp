@@ -31,7 +31,7 @@ namespace Mofai::Editor
         bool DrawResetContextItem(Math::Vector3& value, const Math::Vector3& reset)
         {
             bool changed = false;
-            if (ImGui::BeginPopupContextItem())
+            if (ImGui::BeginPopupContextItem("##reset_vector"))
             {
                 if (ImGui::MenuItem("Reset"))
                 {
@@ -1355,7 +1355,7 @@ namespace Mofai::Editor
             }
             if (ImGui::IsItemDeactivatedAfterEdit() && context.Owner)
                 context.Owner->NotifySceneChanged("Transform");
-            if (ImGui::BeginPopupContextItem())
+            if (ImGui::BeginPopupContextItem("##reset_rotation"))
             {
                 if (ImGui::MenuItem("Reset"))
                 {
